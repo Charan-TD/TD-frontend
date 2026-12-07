@@ -1,0 +1,27 @@
+﻿.payout-page { display: grid; gap: 24px; }
+.payout-settings, .payout-requests, .payout-details { background: #fff; border: 1px solid #e8e9ed; border-radius: 16px; padding: 24px; box-shadow: 0 4px 16px rgba(28, 36, 51, .04); }
+.payout-heading { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 22px; }
+.payout-heading h2 { font-size: 18px; margin: 5px 0 6px; color: #202737; }
+.payout-heading p { color: #7a8190; font-size: 13px; margin: 0; }
+.payout-eyebrow { color: #f18422; font-size: 10px; font-weight: 700; letter-spacing: .09em; }
+.payout-settings-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 20px; align-items: end; }
+.payout-settings-form label, .payout-filters label { display: flex; flex-direction: column; gap: 7px; color: #343b4b; font-size: 13px; font-weight: 600; }
+.payout-settings-form small { color: #9299a6; font-size: 12px; font-weight: 400; }
+.payout-input { display: flex; align-items: center; border: 1px solid #e1e5ea; border-radius: 9px; overflow: hidden; color: #8a919d; }
+.payout-input input { border: 0; min-width: 0; width: 100%; padding: 11px 12px; background: transparent; color: #242a37; }
+.payout-input span { padding: 0 13px; font-size: 12px; }
+.payout-primary { background: #f58a24 !important; color: #fff !important; border-color: #f58a24 !important; }
+.payout-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.payout-filters input, .payout-filters select, .payout-confirm input { width: 100%; border: 1px solid #e1e5ea; border-radius: 8px; background: #fff; padding: 10px; color: #343b4b; }
+.payout-table { box-shadow: none; }
+.payout-status { display: inline-flex; border-radius: 99px; padding: 5px 10px; font-size: 12px; font-weight: 600; text-transform: capitalize; background: #fff4e5; color: #ae6b16; }
+.payout-status--completed { background: #e8f7ef; color: #238450; }
+.payout-status--rejected { background: #fcecec; color: #bf4848; }
+.payout-link { border: 0; background: transparent; color: #e77f1c; cursor: pointer; font-weight: 600; }
+.payout-details { margin-top: 20px; background: #fafbfc; }
+.payout-details h3 { margin-top: 0; }
+.payout-reject { color: #b64646 !important; border-color: #eccccc !important; }
+.payout-confirm { margin-top: 16px; padding: 16px; border: 1px solid #f4dfc6; border-radius: 10px; background: #fffaf3; }
+.payout-confirm input { max-width: 400px; margin: 8px 0; }
+@media (max-width: 760px) { .payout-settings-form, .payout-filters { grid-template-columns: 1fr 1fr; } .payout-settings, .payout-requests { padding: 18px; } }
+@media (max-width: 480px) { .payout-settings-form, .payout-filters { grid-template-columns: 1fr; } }

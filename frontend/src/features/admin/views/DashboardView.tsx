@@ -10,10 +10,11 @@ import { PeriodFilter } from "../components/PeriodFilter";
 import { addDays, inPeriod, ordinalDate, periodRangeLabel, periodShortRange, resolvePeriod, sameDay, type Period } from "../models/dashboardPeriod";
 import { useGetUsersQuery } from "../api/usersApi";
 import { useGetAllOrdersQuery, type Order } from "../../orders/api/ordersApi";
-import { useGetRidersQuery } from "../../riders/api/ridersApi";
+import { useGetRiderRequestsQuery } from "../../riders/api/riderRequestsApi";
 import { useGetStationsTotalQuery } from "../../stations/api/stationsApi";
 import { useGetRestaurantsTotalQuery } from "../../restaurants/api/restaurantsApi";
 import { useGetRegistrationRequestsQuery } from "../../restaurants/api/registrationRequestsApi";
+import { displayProfileChanges } from "./profileEditChanges";
 import { useGetProfileEditRequestsQuery } from "../../restaurants/api/profileEditRequestsApi";
 import { useGetEmployeesQuery } from "../../employees/api/adminUsersApi";
 
@@ -25,7 +26,6 @@ type SummaryCard = { section: PortalSection; label: string; value: string; capti
 type ActivityItem = { id: string; section: PortalSection; icon: IconName; at: string; title: string; detail: string; status?: string };
 
 
-const isPending = (status: unknown) => String(status).toLowerCase() === "pending";
 
 
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
@@ -231,9 +231,7 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
   const pendingRegistrations = useGetRegistrationRequestsQuery("pending", { skip: !has("restaurants") });
   const pendingProfileEdits = useGetProfileEditRequestsQuery("pending", { skip: !has("restaurants") });
   const pendingRestaurants = (pendingRegistrations.data?.length ?? 0) + (pendingProfileEdits.data?.length ?? 0);
-  // Rider statuses are filtered here, not with `?status=`: the deployed API rejects
-  // `status=PENDING` for delivery partners (400 "Invalid delivery partner status").
-  const riders = useGetRidersQuery(undefined, { skip: !has("riders") });
+  const riders = useGetRiderRequestsQuery({ status: "PENDING", search: "", page: 1, limit: 20 }, { skip: !has("riders") });
   const orders = useGetAllOrdersQuery(undefined, { skip: !has("orders") });
   const stations = useGetStationsTotalQuery(undefined, { skip: !has("stations") });
 
@@ -250,7 +248,7 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
   ];
   const stats = candidates.filter((item) => has(item.section));
 
-  const pendingRiders = riders.data?.filter((r) => isPending(r.status)).length ?? 0;
+  const pendingRiders = riders.data?.total ?? (riders.data?.totalPages === 1 ? riders.data.requests.length : null);
 
   const allOrders = useMemo(() => orders.data ?? [], [orders.data]);
   const buckets = useMemo(() => buildOrderBuckets(allOrders, period), [allOrders, period]);
@@ -288,7 +286,7 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
     });
     (pendingProfileEdits.data ?? []).forEach((request) => {
       if (!request.createdAt) return;
-      items.push({ id: `edit-${request.id}`, section: "restaurants", icon: "edit", at: request.createdAt, title: "Restaurant profile edit request", detail: `${Object.keys(request.requestedChanges).length} field(s) awaiting review`, status: "Pending" });
+      items.push({ id: `edit-${request.id}`, section: "restaurants", icon: "edit", at: request.createdAt, title: "Restaurant profile edit request", detail: `${displayProfileChanges(request.requestedChanges).length} field(s) awaiting review`, status: "Pending" });
     });
     return items.filter((item) => !Number.isNaN(Date.parse(item.at))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 40);
   }, [allOrders, pendingRegistrations.data, pendingProfileEdits.data]);
@@ -297,7 +295,7 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
   const tasks: Task[] = [];
   if (has("restaurants")) tasks.push({ id: "restaurants", title: pendingRestaurants > 0 ? `Approve ${pendingRestaurants} ${pendingRestaurants === 1 ? "restaurant" : "restaurants"}` : "Restaurant approvals", detail: pendingRestaurants > 0 ? "Applications waiting for review" : "No applications waiting for review", done: pendingRestaurants === 0 && !pendingRegistrations.isLoading, action: "Review", section: "restaurants", subsection: "restaurants-approvals" });
   if (has("sales")) tasks.push({ id: "payments", title: "Connect payments", detail: "Payment status is not connected yet", done: false, action: "Connect", section: "sales", subsection: "sales-all" });
-  if (has("riders")) tasks.push({ id: "riders", title: "Rider approvals", detail: pendingRiders > 0 ? `${pendingRiders} ${pendingRiders === 1 ? "rider" : "riders"} waiting for verification` : "No riders waiting for verification", done: pendingRiders === 0 && !riders.isLoading, action: "Review", section: "riders", subsection: "riders-approvals" });
+  if (has("riders")) tasks.push({ id: "riders", title: "Rider approvals", detail: riders.isError ? "Unable to load rider requests" : pendingRiders == null ? "Review rider requests" : pendingRiders > 0 ? `${pendingRiders} ${pendingRiders === 1 ? "rider" : "riders"} waiting for verification` : "No riders waiting for verification", done: pendingRiders === 0 && !riders.isLoading && !riders.isError, action: "Review", section: "riders", subsection: "riders-approvals" });
   const doneCount = tasks.filter((task) => task.done).length;
 
   return (

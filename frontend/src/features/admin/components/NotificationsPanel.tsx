@@ -10,7 +10,7 @@ type Tab = "all" | "unread" | NotificationKind;
 type Props = {
   state: NotificationsState;
   onClose: () => void;
-  onOpen: (section: PortalSection, subsection?: string) => void;
+  onOpen: (section: PortalSection, subsection?: string, restaurantId?: string) => void;
 };
 
 export function NotificationsPanel({ state, onClose, onOpen }: Props) {
@@ -27,7 +27,7 @@ export function NotificationsPanel({ state, onClose, onOpen }: Props) {
   const fresh = visible.filter(isUnread);
   const earlier = visible.filter((item) => !isUnread(item));
 
-  const go = (item: NotificationItem, target = item.target) => { markRead(item.id); onOpen(target.section, target.subsection); onClose(); };
+  const go = (item: NotificationItem, target = item.target) => { markRead(item.id); onOpen(target.section, target.subsection, target.restaurantId); onClose(); };
 
   const row = (item: NotificationItem) => {
     const unread = isUnread(item);
@@ -44,7 +44,7 @@ export function NotificationsPanel({ state, onClose, onOpen }: Props) {
         {(item.tag || item.action) && (
           <div className="td-note-foot">
             {item.tag && <small>{item.tag}</small>}
-            {item.action && <button type="button" className={item.action.label === "Review" ? "td-note-cta" : "td-note-cta td-note-cta--outline"} onClick={() => go(item, { section: item.action!.section, subsection: item.action!.subsection })}>{item.action.label}</button>}
+            {item.action && <button type="button" className={item.action.label === "Review" ? "td-note-cta" : "td-note-cta td-note-cta--outline"} onClick={() => go(item, { section: item.action!.section, subsection: item.action!.subsection, restaurantId: item.action!.restaurantId })}>{item.action.label}</button>}
           </div>
         )}
         {unread && <i className="td-note-dot" aria-label="Unread" />}

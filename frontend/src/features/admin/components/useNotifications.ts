@@ -3,8 +3,9 @@
 import { useCallback, useMemo, useState } from "react";
 import type { PortalSection } from "../models/portal";
 import { useGetAllOrdersQuery } from "../../orders/api/ordersApi";
-import { useGetRidersQuery } from "../../riders/api/ridersApi";
+import { useGetRiderRequestsQuery } from "../../riders/api/riderRequestsApi";
 import { useGetRegistrationRequestsQuery } from "../../restaurants/api/registrationRequestsApi";
+import { displayProfileChanges } from "../views/profileEditChanges";
 import { useGetProfileEditRequestsQuery } from "../../restaurants/api/profileEditRequestsApi";
 
 export type NotificationKind = "approvals" | "orders" | "setup";
@@ -19,8 +20,8 @@ export type NotificationItem = {
   meta?: string;
   /** Small status text under the detail, e.g. "Pending". */
   tag?: string;
-  action?: { label: string; section: PortalSection; subsection: string };
-  target: { section: PortalSection; subsection?: string };
+  action?: { label: string; section: PortalSection; subsection: string; restaurantId?: string };
+  target: { section: PortalSection; subsection?: string; restaurantId?: string };
   at?: string;
   /** Can this item be unread at all? Old orders start out as "earlier". */
   fresh: boolean;
@@ -48,25 +49,39 @@ export function formatStamp(value: string) {
 
 export function useNotifications(has: (section: PortalSection) => boolean) {
   const registrations = useGetRegistrationRequestsQuery("pending", { skip: !has("restaurants") });
-  const profileEdits = useGetProfileEditRequestsQuery("pending", { skip: !has("restaurants") });
-  const riders = useGetRidersQuery(undefined, { skip: !has("riders") });
+  const profileEdits = useGetProfileEditRequestsQuery("pending", { skip: !has("restaurants"), pollingInterval: 60_000 });
+  const riders = useGetRiderRequestsQuery({ status: "PENDING", search: "", page: 1, limit: 20 }, { skip: !has("riders") });
   const orders = useGetAllOrdersQuery(undefined, { skip: !has("orders") });
   const [now] = useState(() => Date.now());
   const [readIds, setReadIds] = useState<string[]>(() => (typeof window === "undefined" ? [] : loadRead()));
 
   const pendingRestaurants = (registrations.data?.length ?? 0) + (profileEdits.data?.length ?? 0);
-  const pendingRiders = riders.data?.filter((rider) => String(rider.status).toLowerCase() === "pending").length ?? 0;
+  const pendingRiders = riders.data?.total ?? (riders.data?.totalPages === 1 ? riders.data.requests.length : 0) ?? 0;
 
   const canRestaurants = has("restaurants"), canRiders = has("riders"), canSales = has("sales");
   const items = useMemo<NotificationItem[]>(() => {
     const list: NotificationItem[] = [];
-    if (canRestaurants && pendingRestaurants > 0) {
+    if (canRestaurants && (registrations.data?.length ?? 0) > 0) {
+      const pendingRegistrations = registrations.data!.length;
       list.push({
-        id: `restaurants-pending-${pendingRestaurants}`, kind: "approvals", icon: "store", tone: "danger", fresh: true,
-        title: `${pendingRestaurants} ${pendingRestaurants === 1 ? "restaurant" : "restaurants"} waiting for approval`,
+        id: `restaurants-pending-${pendingRegistrations}`, kind: "approvals", icon: "store", tone: "danger", fresh: true,
+        title: `${pendingRegistrations} ${pendingRegistrations === 1 ? "restaurant" : "restaurants"} waiting for approval`,
         detail: "New partner applications need your review before they can take orders.", tag: "Pending",
         action: { label: "Review", section: "restaurants", subsection: "restaurants-approvals" },
         target: { section: "restaurants", subsection: "restaurants-approvals" },
+      });
+    }
+    if (canRestaurants) for (const request of profileEdits.data ?? []) {
+      const target = request.restaurantId
+        ? { section: "restaurants" as const, subsection: "restaurants-all", restaurantId: request.restaurantId }
+        : { section: "restaurants" as const, subsection: "restaurants-approvals" };
+      list.push({
+        id: `profile-edit-${request.id}`, kind: "approvals", icon: "store", tone: "warning", fresh: true,
+        title: "Restaurant profile changes awaiting approval",
+        detail: `${request.restaurantId || "A restaurant"} requested changes to ${displayProfileChanges(request.requestedChanges).length} detail(s).`,
+        tag: "Pending", meta: request.createdAt ? formatStamp(request.createdAt) : undefined,
+        at: request.createdAt ?? undefined, target,
+        action: { label: "Review", ...target },
       });
     }
     if (canRiders && pendingRiders > 0) {
@@ -103,7 +118,7 @@ export function useNotifications(has: (section: PortalSection) => boolean) {
         });
       });
     return list;
-  }, [pendingRestaurants, pendingRiders, orders.data, canRestaurants, canRiders, canSales, now]);
+  }, [registrations.data, profileEdits.data, pendingRiders, orders.data, canRestaurants, canRiders, canSales, now]);
 
   const isUnread = useCallback((item: NotificationItem) => item.fresh && !readIds.includes(item.id), [readIds]);
   const unreadCount = items.filter(isUnread).length;
