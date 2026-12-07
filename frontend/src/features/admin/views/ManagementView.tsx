@@ -10,7 +10,8 @@ import { UserDetailsPanel } from "./UserDetailsPanel";
 import { UserActivityView } from "./UserActivityView";
 import { ComplaintsView } from "./ComplaintsView";
 import { setActivityFocus } from "../viewmodels/activityFocus";
-import { PayoutsScreen, RefundsScreen, SettlementsScreen, TransactionsScreen } from "../../payments/views/PaymentScreens";
+import { RefundsScreen, SettlementsScreen, TransactionsScreen } from "../../payments/views/PaymentScreens";
+import { EmergencyPayoutsScreen } from "../../payments/views/EmergencyPayoutsScreen";
 import { SectionSearch } from "../components/SectionActions";
 import { PageFooter } from "../components/PageFooter";
 import { InitialsAvatar } from "../components/InitialsAvatar";
@@ -36,7 +37,7 @@ import { DeliveryPartnersView } from "../../riders/views/DeliveryPartnersView";
 import { StationsView } from "../../stations/views/StationsView";
 import { StationPerformanceView } from "../../stations/views/StationPerformanceView";
 import { OperationsAnalyticsView, OrdersAnalyticsView, SalesAnalyticsView, UsersAnalyticsView } from "../../analytics/views/AnalyticsViews";
-import { FeedbackComplaintsView, ReviewsView } from "../../feedback/FeedbackViews";
+import { FeedbackComplaintsView } from "../../feedback/FeedbackViews";
 import { RatingsView } from "../../feedback/RatingsView";
 import { ReplyModerationView } from "../../feedback/ReplyModerationView";
 import { QtyTypesView } from "../../restaurants/views/QtyTypesView";
@@ -45,6 +46,10 @@ import { MarketingPerformanceView } from "../../marketing/views/MarketingPerform
 import { OffersView } from "../../marketing/views/OffersView";
 
 type Props = {
+  notificationRestaurantId: string | null;
+  onCloseNotificationRestaurant: () => void;
+  canUpdateRiders: boolean;
+  canUpdatePayments: boolean;
   selectedSubsection: string;
   onSelectSubsection: (subsection: string) => void;
   /** Whether the signed-in person may block / unblock users. */
@@ -63,6 +68,10 @@ type Props = {
 };
 
 export function ManagementView({
+  notificationRestaurantId,
+  onCloseNotificationRestaurant,
+  canUpdateRiders,
+  canUpdatePayments,
   selectedSubsection,
   onSelectSubsection,
   canUpdateUsers,
@@ -90,6 +99,7 @@ export function ManagementView({
   if (section === "riders") {
     return (
       <DeliveryPartnersView
+        canUpdateRiders={canUpdateRiders}
         subsection={selectedSubsection}
         onSelectSubsection={onSelectSubsection}
       />
@@ -97,9 +107,9 @@ export function ManagementView({
   }
 
   if (section === "restaurants") {
+    if (notificationRestaurantId && selectedSubsection === "restaurants-all") return <RestaurantDetailsView key={notificationRestaurantId} restaurantId={notificationRestaurantId} restaurantName="Restaurant" onBack={onCloseNotificationRestaurant} />;
     return (
       <RestaurantWorkspace
-        canModerateReplies={canModerateReplies}
         subsection={selectedSubsection}
         onSelectSubsection={onSelectSubsection}
         canAddCategory={canAddRestaurantCategory}
@@ -119,7 +129,7 @@ export function ManagementView({
   }
 
   if (section === "sales") {
-    if (selectedSubsection === "sales-payouts") return <PayoutsScreen />;
+    if (selectedSubsection === "sales-payouts") return <EmergencyPayoutsScreen canUpdate={canUpdatePayments} />;
     if (selectedSubsection === "sales-settlements") return <SettlementsScreen />;
     if (selectedSubsection === "sales-refunds") return <RefundsScreen />;
     return <TransactionsScreen />;
@@ -135,9 +145,9 @@ export function ManagementView({
   }
 
   if (section === "feedback") {
-    if (selectedSubsection === "feedback-replies") return <ReplyModerationView canModerate={canModerateReplies} />;
+    if (selectedSubsection === "feedback-replies" || selectedSubsection === "feedback-reviews") return <ReplyModerationView canModerate={canModerateReplies} />;
     if (selectedSubsection === "feedback-ratings") return <RatingsView />;
-    return selectedSubsection === "feedback-complaints" ? <FeedbackComplaintsView /> : <ReviewsView />;
+    return selectedSubsection === "feedback-complaints" ? <FeedbackComplaintsView /> : <ReplyModerationView canModerate={canModerateReplies} />;
   }
 
   if (section === "marketing") {
@@ -327,11 +337,9 @@ function RestaurantWorkspace({
   canBlockRestaurants,
   canUnblockRestaurants,
   canEditQtyTypes,
-  canModerateReplies,
 }: {
   subsection: string;
   onSelectSubsection: (subsection: string) => void;
-  canModerateReplies: boolean;
   canAddCategory: boolean;
   canBlockRestaurants: boolean;
   canUnblockRestaurants: boolean;
@@ -347,7 +355,7 @@ function RestaurantWorkspace({
   }
 
   if (subsection === "restaurants-approvals") {
-    return <RestaurantApprovalsView canModerateReplies={canModerateReplies} />;
+    return <RestaurantApprovalsView />;
   }
 
   if (subsection === "restaurants-menu") {

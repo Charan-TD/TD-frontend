@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { PageFooter } from "../admin/components/PageFooter";
-import { SectionActions, SectionSearch } from "../admin/components/SectionActions";
+import { SectionSearch } from "../admin/components/SectionActions";
 import { SidePanel } from "../admin/components/SidePanel";
 import { SkeletonTable } from "../admin/components/Skeleton";
 import { StatusTabs } from "../admin/components/StatusTabs";
@@ -48,7 +48,7 @@ function StatusBadge({ status }: { status: ReplyStatus }) {
 }
 
 /** Restaurant replies to customer reviews wait here until an admin approves or rejects them. */
-export function ReplyModerationView({ canModerate, headerActions }: { canModerate: boolean; headerActions?: ReactNode }) {
+export function ReplyModerationView({ canModerate }: { canModerate: boolean }) {
   const [tab, setTab] = useState<"all" | ReplyStatus>("PENDING_APPROVAL");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -75,13 +75,12 @@ export function ReplyModerationView({ canModerate, headerActions }: { canModerat
   return (
     <section className="td-page">
       <SectionSearch value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Search restaurant, customer, order or reply" />
-      {headerActions && <SectionActions>{headerActions}</SectionActions>}
       <TransientSuccessMessage message={message} />
       {replies.isError && <div className="api-state api-state--error" role="alert">Unable to load restaurant replies. {errorMessage(replies.error)}</div>}
 
       <div className="td-table-card">
         <div className="td-table-card-head">
-          <h3>Restaurant replies</h3>
+          <h3>Customer reviews and restaurant replies</h3>
           <StatusTabs placement="inline" label="Filter replies by status" value={tab} onChange={(value) => { setTab(value as typeof tab); setPage(1); }}
             tabs={[
               { id: "PENDING_APPROVAL", label: "Pending", count: pending.data?.total },
@@ -105,14 +104,13 @@ export function ReplyModerationView({ canModerate, headerActions }: { canModerat
           <>
             <div className="td-table-scroll">
               <table className="td-table">
-                <thead><tr><th>Restaurant</th><th>Customer</th><th>Rating</th><th>Reply</th><th>Submitted</th><th>Status</th><th className="td-th-right">Actions</th></tr></thead>
+                <thead><tr><th>Customer</th><th>Restaurant</th><th>Review and reply</th><th>Date</th><th>Status</th><th className="td-th-right">Actions</th></tr></thead>
                 <tbody>
                   {rows.map((reply) => (
                     <tr key={reply.id}>
-                      <td><div className="td-contact"><span>{reply.restaurantName}</span><small>{reply.restaurantId ?? ""}</small></div></td>
-                      <td><div className="td-contact"><span>{reply.customerName}</span><small>{reply.orderNumber ?? ""}</small></div></td>
-                      <td><Stars value={reply.rating} /></td>
-                      <td className="td-muted td-gord-details" title={reply.replyText}>{reply.replyText || "—"}</td>
+                      <td><div className="td-contact"><strong>{reply.customerName}</strong><small className="td-fb-order">{reply.orderNumber ?? ""}</small></div></td>
+                      <td><div className="td-contact"><strong>{reply.restaurantName}</strong><small>{reply.restaurantId ?? ""}</small></div></td>
+                      <td className="td-fb-review"><Stars value={reply.rating} /><p>{reply.review || "No written review."}</p><p className="td-muted">Reply: {reply.replyText || "?"}</p></td>
                       <td className="td-muted">{dateOf(reply.submittedAt)}</td>
                       <td><StatusBadge status={reply.status} /></td>
                       <td className="td-th-right">

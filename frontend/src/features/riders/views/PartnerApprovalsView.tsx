@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { RiderRequestsView } from "./RiderRequestsView";
 
 import { Icon } from "../../admin/components/Icon";
 import { InitialsAvatar } from "../../admin/components/InitialsAvatar";
@@ -8,7 +9,7 @@ import { SectionActions, SectionSearch } from "../../admin/components/SectionAct
 import { SidePanel } from "../../admin/components/SidePanel";
 import { StatusTabs } from "../../admin/components/StatusTabs";
 import { errorMessage } from "../../admin/views/approvalShared";
-import { useGetAllRidersQuery, useUpdateRiderStatusMutation, type Rider } from "../api/ridersApi";
+import { useGetAllRidersQuery, useUpdateRiderStatusMutation } from "../api/ridersApi";
 import { setHandlerStatus, useHandlers } from "../viewmodels/handlersStore";
 
 type Kind = "rider" | "handler";
@@ -31,36 +32,18 @@ const spaced = (mobile: string | null | undefined) => (mobile && /^\d{10}$/.test
 
 const applied = (days: number | null) => (days == null ? "applied" : days <= 0 ? "applied today" : days === 1 ? "applied yesterday" : `applied ${days} days ago`);
 
-export function PartnerApprovalsView() {
-  const ridersQuery = useGetAllRidersQuery();
+function HandlerApprovalsView({ tabs }: { tabs: React.ReactNode }) {
+  const ridersQuery = useGetAllRidersQuery(undefined, { skip: true });
   const handlers = useHandlers();
   const [updateRiderStatus] = useUpdateRiderStatusMutation();
-  const [now] = useState(() => Date.now());
 
-  const [kind, setKind] = useState<Kind>("rider");
+  const kind: Kind = "handler";
   const [search, setSearch] = useState("");
   const [station, setStation] = useState("all");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Card | null>(null);
 
-  const riderCards: Card[] = (ridersQuery.data ?? [])
-    .filter((rider: Rider) => String(rider.status ?? "").toUpperCase() === "PENDING")
-    .map((rider) => {
-      const created = rider.created_at ? new Date(rider.created_at).getTime() : NaN;
-      return {
-        key: rider.id, kind: "rider" as const, name: rider.full_name ?? "—", imageUrl: rider.profile_image_url,
-        appliedDaysAgo: Number.isNaN(created) ? null : Math.max(0, Math.floor((now - created) / 86_400_000)),
-        mobile: spaced(rider.phone), station: "—",
-        details: [["Vehicle number", dash(rider.vehicle_number)], ["Licence", dash(rider.license_number)]],
-        checks: [
-          { label: "Aadhaar", ok: !!rider.aadhaar_number || !!rider.aadhaar_verified },
-          { label: "Driving licence", ok: !!rider.license_number },
-          { label: "Vehicle RC", ok: !!rider.vehicle_number },
-          { label: "Photo", ok: !!rider.profile_image_url },
-        ],
-      };
-    });
   const handlerCards: Card[] = handlers
     .filter((handler) => handler.status === "pending")
     .map((handler) => ({
@@ -73,7 +56,7 @@ export function PartnerApprovalsView() {
       ],
     }));
 
-  const source = kind === "rider" ? riderCards : handlerCards;
+  const source = handlerCards;
   const stations = [...new Set(source.map((card) => card.station).filter((name) => name && name !== "—"))].sort();
   const term = search.trim().toLowerCase();
   const cards = source
@@ -111,8 +94,7 @@ export function PartnerApprovalsView() {
 
       <div className="td-table-card">
         <div className="td-table-card-head td-table-card-head--end">
-          <StatusTabs placement="inline" label="Approval type" value={kind} onChange={(value) => { setKind(value as Kind); setStation("all"); }}
-            tabs={[{ id: "rider", label: "Riders", count: riderCards.length }, { id: "handler", label: "Handlers", count: handlerCards.length }]} />
+          {tabs}
         </div>
       </div>
 
@@ -175,4 +157,10 @@ export function PartnerApprovalsView() {
       </SidePanel>
     </section>
   );
+}
+
+export function PartnerApprovalsView({ canUpdateRiders }: { canUpdateRiders: boolean }) {
+  const [kind, setKind] = useState<Kind>("rider");
+  const tabs = <StatusTabs placement="inline" label="Approval type" value={kind} onChange={(value) => setKind(value as Kind)} tabs={[{ id: "rider", label: "Riders" }, { id: "handler", label: "Handlers" }]} />;
+  return kind === "rider" ? <RiderRequestsView tabs={tabs} canUpdate={canUpdateRiders} /> : <HandlerApprovalsView tabs={tabs} />;
 }

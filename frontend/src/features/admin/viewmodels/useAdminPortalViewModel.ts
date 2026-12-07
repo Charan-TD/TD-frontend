@@ -20,6 +20,7 @@ import {
   type PermissionAction,
 } from "../models/access";
 import type { PortalSection } from "../models/portal";
+import { navigationSections, navigationSubsections, type NavigationSectionId } from "../models/navigation";
 
 const STORAGE_KEYS = [
   "train_dabba_access_token",
@@ -99,6 +100,7 @@ function buildAdminProfile(
 export function useAdminPortalViewModel() {
   const router = useRouter();
   const [screen, setScreen] = useState<Screen>("login");
+  const [isRestoring, setIsRestoring] = useState(true);
 
   const [admin, setAdmin] = useState<AdminProfile>(
     adminPortalService.getAdmin(),
@@ -118,28 +120,51 @@ export function useAdminPortalViewModel() {
   // never disagree.
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
-  useEffect(() => {
-    const token = localStorage.getItem("train_dabba_access_token");
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Runs once after mount: reads browser-only storage so the server-rendered HTML and first client render match.
-    setAccessToken(token);
-
-    if (!token) {
-      router.replace("/login");
-      return;
+  const showSection = (profile: AdminProfile) => {
+    const path = window.location.pathname.replace(/\/$/, "");
+    const section = (path.startsWith("/admin/") ? path.slice(7) : path === "/admin" || path === "" || path === "/login" ? "dashboard" : path.slice(1)) as NavigationSectionId;
+    const valid = navigationSections.some((item) => item.section === section);
+    const resource = section === "grouporders" ? "orders" : section;
+    if (!valid || (section !== "dashboard" && !can(profile.permissions, resource, "read"))) {
+      setScreen("dashboard"); window.history.replaceState(null, "", "/admin/dashboard"); return;
     }
+    if (path !== `/admin/${section}`) window.history.replaceState(null, "", `/admin/${section}`);
+    if (section === "dashboard") { setScreen("dashboard"); return; }
+    if (section === "employees") { setScreen("employees"); return; }
+    const first = navigationSubsections[section][0];
+    setSelectedManagementId(first?.managementId ?? section);
+    setSelectedSubsection(first?.id ?? `${section}-all`);
+    setScreen("management");
+  };
+  const goToSection = (section: string) => {
+    const path = `/admin/${section}`;
+    if (window.location.pathname.replace(/\/$/, "") !== path) window.history.pushState(null, "", path);
+  };
 
+  useEffect(() => {
     try {
+      const token = localStorage.getItem("train_dabba_access_token");
+      if (!token?.trim()) {
+        setScreen("login");
+        setIsRestoring(false);
+        router.replace("/login");
+        return;
+      }
       const employee = JSON.parse(localStorage.getItem("train_dabba_employee") || "null");
       const role = JSON.parse(localStorage.getItem("train_dabba_role") || "null");
       const permissions = JSON.parse(localStorage.getItem("train_dabba_permissions") || "{}");
 
-      if (employee?.id && permissions) {
-        setAdmin(buildAdminProfile({ employee, role, permissions: normalizePermissionMap(permissions) }));
-        setScreen("dashboard");
-        router.replace("/admin");
-      }
+      if (!employee?.id || typeof employee.name !== "string" || typeof employee.email !== "string" || !permissions || typeof permissions !== "object") throw new Error("Invalid stored session");
+      const profile = buildAdminProfile({ employee, role, permissions: normalizePermissionMap(permissions) });
+      setAccessToken(token);
+      setAdmin(profile);
+      showSection(profile);
+      setIsRestoring(false);
     } catch {
-      // Invalid stored JSON is ignored; /me or a new login will recover state.
+      setAccessToken(null);
+      setScreen("login");
+      setIsRestoring(false);
+      router.replace("/login");
     }
   }, [router]);
 
@@ -177,7 +202,7 @@ export function useAdminPortalViewModel() {
     setAdmin(buildAdminProfile(session));
     setAccessToken(session.accessToken);
     setScreen("dashboard");
-    router.replace("/admin");
+    router.replace("/admin/dashboard");
     window.scrollTo({ top: 0 });
   };
 
@@ -188,8 +213,15 @@ export function useAdminPortalViewModel() {
     // Always take the freshest permissions the server reports.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Runs once after mount: reads browser-only storage so the server-rendered HTML and first client render match.
     setAdmin((current) => buildAdminProfile(employeeSession.data, current));
-    setScreen((current) => (current === "login" ? "dashboard" : current));
+    if (screen === "login") showSection(buildAdminProfile(employeeSession.data));
   }, [employeeSession, accessToken]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    const onPopState = () => showSection(admin);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [accessToken, admin]);
 
   // A 401 no longer signs the person out: SessionExpiredToast asks them to sign in again.
   // Only a 403 on the profile check (account not allowed) ends the session; a network blip does not.
@@ -216,6 +248,8 @@ export function useAdminPortalViewModel() {
       return;
     }
 
+    if (next === "dashboard") goToSection("dashboard");
+    if (["employees", "employee-details", "assign-role", "employee-activity"].includes(next)) goToSection("employees");
     setScreen(next);
     setNoticeOpen(false);
     setSavedMessage("");
@@ -265,6 +299,10 @@ export function useAdminPortalViewModel() {
     serviceId: string,
     subsectionId?: string,
   ) => {
+    const section = (subsectionId?.split("-")[0] ?? serviceId) as NavigationSectionId;
+    const resource = section === "grouporders" ? "orders" : section;
+    if (!navigationSections.some((item) => item.section === section) || !can(admin.permissions, resource, "read")) return;
+    goToSection(section);
     setSelectedManagementId(serviceId);
 
     if (subsectionId) {
@@ -277,6 +315,7 @@ export function useAdminPortalViewModel() {
 
   return {
     screen,
+    isRestoring,
     admin,
     noticeOpen,
     savedMessage,

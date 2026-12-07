@@ -9,6 +9,7 @@ import { TooltipLayer } from "../features/admin/components/TooltipLayer";
 export const metadata: Metadata = {
   title: "Train Dabba — Super Admin Portal",
   description: "Train Dabba super admin portal",
+  icons: { icon: "/logo.jpg" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -16,7 +16,7 @@ export function LoginView({ onSignIn }: { onSignIn: (session: EmployeeLoginData)
     <main className="login-screen">
       <section className="login-story">
         <div className="brand login-brand">
-          <span className="brand-mark"><img src="/login/logo.png" alt="Train Dabba" width={82} height={77} /></span>
+          <span className="brand-mark"><img src="/logo.jpg" alt="Train Dhaba" width={82} height={77} /></span>
           <span className="brand-copy"><strong>Train Dabba</strong><small>Super admin portal</small></span>
         </div>
 
@@ -49,7 +49,7 @@ export function LoginView({ onSignIn }: { onSignIn: (session: EmployeeLoginData)
         <div className="login-card">
           <div className="login-mobile-brand">
             <div className="brand login-brand">
-              <span className="brand-mark"><img src="/login/logo.png" alt="Train Dabba" width={82} height={77} /></span>
+              <span className="brand-mark"><img src="/logo.jpg" alt="Train Dhaba" width={82} height={77} /></span>
               <span className="brand-copy"><strong>Train Dabba</strong><small>Super admin portal</small></span>
             </div>
           </div>

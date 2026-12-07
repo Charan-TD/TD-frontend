@@ -18,6 +18,7 @@ type Props = {
   selectedManagementId: string; managementOpen: boolean;
   selectedSubsection: string; onNavigate: (screen: Screen) => void;
   onSelectManagement: (serviceId: string, subsectionId?: string) => void;
+  onOpenRestaurantNotification: (id: string) => void;
   onToggleManagement: () => void; onToggleNotice: () => void; onQuickAddEmployee: () => void; children: ReactNode;
 };
 
@@ -58,7 +59,7 @@ const managementPageCopy: Record<string, { title: string; subtitle: string }> = 
   "users-activity": { title: "Customer Activity & Engagement", subtitle: "View customer engagement and activity across the platform." },
   "restaurants-all": { title: "Restaurant Partners & Operations", subtitle: "Manage restaurant profiles, availability, and account status." },
   "restaurants-menu": { title: "Recommended Menu", subtitle: "Suggest categories and items restaurants can add to their menu." },
-  "restaurants-approvals": { title: "Restaurant Applications & Approvals", subtitle: "Review restaurant applications, profile changes and review replies." },
+  "restaurants-approvals": { title: "Restaurant Applications & Approvals", subtitle: "Review restaurant applications and profile changes." },
   "riders-all": { title: "Delivery Team Management", subtitle: "Manage riders, station handlers, and their assignments." },
   "riders-handlers": { title: "Delivery Team Management", subtitle: "Manage riders, station handlers, and their assignments." },
   "riders-approvals": { title: "Rider Applications & Verification", subtitle: "Review rider applications and verification details." },
@@ -68,7 +69,7 @@ const managementPageCopy: Record<string, { title: string; subtitle: string }> = 
   "orders-active": { title: "Active Orders & Delivery Tracking", subtitle: "Track orders currently moving through the delivery process." },
   "orders-delivered": { title: "Delivered Orders", subtitle: "Review orders that have been delivered." },
   "orders-cancelled": { title: "Order Cancellations & Review", subtitle: "Review orders that were cancelled." },
-  "feedback-reviews": { title: "Customer Reviews & Ratings", subtitle: "See what customers say about restaurants and deliveries." },
+  "feedback-reviews": { title: "Customer Reviews & Ratings", subtitle: "Review customer feedback and moderate restaurant replies." },
   "feedback-replies": { title: "Restaurant Reply Approvals", subtitle: "Approve or reject restaurant replies before customers see them." },
   "feedback-ratings": { title: "Restaurant & Menu Ratings", subtitle: "Average ratings and review counts for restaurants and menu items." },
   "restaurants-qty": { title: "Quantity Types", subtitle: "Manage the portion sizes every restaurant can choose from." },
@@ -93,7 +94,7 @@ const managementPageCopy: Record<string, { title: string; subtitle: string }> = 
   "reports-marketing": { title: "Marketing Performance", subtitle: "Review campaign and promotion performance." },
 };
 
-export function AppShell({ title, screen, admin, noticeOpen, selectedSubsection, onNavigate, onSelectManagement, onToggleNotice, onQuickAddEmployee, children }: Props) {
+export function AppShell({ title, screen, admin, noticeOpen, selectedSubsection, onNavigate, onSelectManagement, onToggleNotice, onQuickAddEmployee, onOpenRestaurantNotification, children }: Props) {
   const [sectionActionsHost, setSectionActionsHost] = useState<HTMLDivElement | null>(null);
   const [sectionSearchHost, setSectionSearchHost] = useState<HTMLDivElement | null>(null);
   const sidebarVm = useSidebarViewModel(screenToSection[screen] ?? "dashboard");
@@ -230,7 +231,7 @@ export function AppShell({ title, screen, admin, noticeOpen, selectedSubsection,
   return <SectionActionsContext.Provider value={sectionActionsHost}><SectionSearchContext.Provider value={sectionSearchHost}><div className="td-shell app-shell">
     <aside className={`td-sidebar ${sidebarVm.mobileMenuOpen ? "is-mobile-open" : ""}`}>
       <div className="td-brand">
-        <svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path d="M13 0C5.8 0 0 5.6 0 12.6 0 22 13 32 13 32s13-10 13-19.4C26 5.6 20.2 0 13 0Z" fill="#fa8a1b"/><rect x="6.5" y="6.5" width="13" height="11" rx="2.6" fill="none" stroke="#fff" strokeWidth="1.8"/><path d="M6.5 12h13M10 20l-1.6 2.2M16 20l1.6 2.2" stroke="#fff" strokeWidth="1.8" strokeLinecap="round"/></svg>
+        <img className="td-brand-logo" src="/logo.jpg" alt="" width={44} height={44} />
         <span><b>TRAIN</b><b>DHABA</b></span>
       </div>
       <nav className="td-nav" aria-label="Main navigation">
@@ -311,6 +312,6 @@ export function AppShell({ title, screen, admin, noticeOpen, selectedSubsection,
         {children}
       </div>
     </main>
-    {noticeOpen && <NotificationsPanel state={notifications} onClose={onToggleNotice} onOpen={(section, subsection) => navigateManagementShortcut(section as NavigationSectionId, subsection ?? section)} />}
+    {noticeOpen && <NotificationsPanel state={notifications} onClose={onToggleNotice} onOpen={(section, subsection, restaurantId) => restaurantId ? onOpenRestaurantNotification(restaurantId) : navigateManagementShortcut(section as NavigationSectionId, subsection ?? section)} />}
   </div></SectionSearchContext.Provider></SectionActionsContext.Provider>;
 }

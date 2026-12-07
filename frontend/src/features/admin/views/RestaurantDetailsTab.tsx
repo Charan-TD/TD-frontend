@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import type { RestaurantReview } from "../../restaurants/api/registrationRequestsApi";
 import { cuisineNames, useGetCuisinesQuery } from "../../restaurants/api/cuisinesApi";
 import { ridersOwnerLabel, str } from "./approvalShared";
-import { WEEK, clock, type DayHours } from "./RegistrationApprovalsPanel";
+import { WEEK, clock, type DayHours } from "./restaurantHours";
 
 const dayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 

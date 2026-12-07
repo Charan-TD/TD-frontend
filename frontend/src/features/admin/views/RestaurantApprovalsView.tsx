@@ -2,59 +2,49 @@
 
 import { useState } from "react";
 import { useGetRegistrationRequestsQuery, type RegistrationStatus } from "../../restaurants/api/registrationRequestsApi";
-import { useGetProfileEditRequestsQuery } from "../../restaurants/api/profileEditRequestsApi";
-import { useGetReviewRepliesQuery } from "../../feedback/api/reviewRepliesApi";
-import { ReplyModerationView } from "../../feedback/ReplyModerationView";
-import { SectionActions, SectionSearch } from "../components/SectionActions";
+import { useGetProfileEditRequestsQuery, type ProfileEditRequest } from "../../restaurants/api/profileEditRequestsApi";
+import { SectionSearch } from "../components/SectionActions";
 import { StatusTabs } from "../components/StatusTabs";
 import { RegistrationApprovalsPanel } from "./RegistrationApprovalsPanel";
 import { ProfileEditApprovalsPanel } from "./ProfileEditApprovalsPanel";
+import { RestaurantDetailsView } from "./RestaurantDetailsView";
 
-type Kind = "registrations" | "profile-edits" | "review-replies";
-
-export function RestaurantApprovalsView({ canModerateReplies }: { canModerateReplies: boolean }) {
-  const [kind, setKind] = useState<Kind>("registrations");
+export function RestaurantApprovalsView() {
   const [filter, setFilter] = useState<RegistrationStatus>("pending");
   const [search, setSearch] = useState("");
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [profileRequest, setProfileRequest] = useState<ProfileEditRequest | null>(null);
 
   // Same arguments as the panel uses, so these share its cached results.
   const pending = useGetRegistrationRequestsQuery("pending");
   const approved = useGetRegistrationRequestsQuery("approved");
   const rejected = useGetRegistrationRequestsQuery("rejected");
   const pendingEdits = useGetProfileEditRequestsQuery("pending");
-  const pendingReplies = useGetReviewRepliesQuery({ page: 1, status: "PENDING_APPROVAL" });
-
-  const typeTabs = (
-    <StatusTabs placement="inline" label="Approval type" value={kind} onChange={(value) => setKind(value as Kind)}
-      tabs={[
-        { id: "registrations", label: "New registrations" },
-        { id: "profile-edits", label: "Profile edits", count: pendingEdits.data?.length },
-        { id: "review-replies", label: "Review replies", count: pendingReplies.data?.total },
-      ]} />
-  );
-
-  // The replies queue is paged and searched by the server, so it brings its own search box and table.
-  if (kind === "review-replies") return <ReplyModerationView canModerate={canModerateReplies} headerActions={typeTabs} />;
+  const approvedEdits = useGetProfileEditRequestsQuery("approved");
+  const rejectedEdits = useGetProfileEditRequestsQuery("rejected");
+  if (profileRequest) return <RestaurantDetailsView restaurantId={profileRequest.restaurantId} restaurantName="Restaurant" onBack={() => setProfileRequest(null)} profileEditRequest={profileRequest} />;
 
   return (
     <section className="td-page">
-      <SectionSearch value={search} onChange={setSearch} placeholder="Search applications by restaurant, owner or phone" />
-      <SectionActions>{typeTabs}</SectionActions>
+      {!reviewOpen && <SectionSearch value={search} onChange={setSearch} placeholder="Search approvals by restaurant, owner or phone" />}
 
-      <div className="td-table-card">
-        <div className="td-table-card-head">
-          <h3>{kind === "registrations" ? "Approvals" : "Profile edit requests"}</h3>
-          {kind === "registrations" && (
-            <StatusTabs placement="inline" label="Filter applications by status" value={filter} onChange={(value) => setFilter(value as RegistrationStatus)}
+      <div className={reviewOpen ? undefined : "td-table-card"}>
+        {!reviewOpen && <div className="td-table-card-head">
+          <h3>Approvals</h3>
+            <StatusTabs placement="inline" label="Filter approvals by status" value={filter} onChange={(value) => setFilter(value as RegistrationStatus)}
               tabs={[
-                { id: "pending", label: "Pending", count: pending.data?.length },
-                { id: "approved", label: "Approved", count: approved.data?.length },
-                { id: "rejected", label: "Rejected", count: rejected.data?.length },
+                { id: "pending", label: "Pending", count: pending.data && pendingEdits.data ? pending.data.length + pendingEdits.data.length : undefined },
+                { id: "approved", label: "Approved", count: approved.data && approvedEdits.data ? approved.data.length + approvedEdits.data.length : undefined },
+                { id: "rejected", label: "Rejected", count: rejected.data && rejectedEdits.data ? rejected.data.length + rejectedEdits.data.length : undefined },
               ]} />
-          )}
-        </div>
-        <div className="td-approval-body">
-          {kind === "registrations" ? <RegistrationApprovalsPanel filter={filter} search={search} /> : <ProfileEditApprovalsPanel />}
+        </div>}
+        <div className={reviewOpen ? undefined : "td-approval-body"}>
+          <div hidden={reviewOpen}><h4 className="td-approvals-section-title">Registration applications</h4></div>
+          <RegistrationApprovalsPanel filter={filter} search={search} onReviewChange={setReviewOpen} />
+          {!reviewOpen && <section className="td-approvals-profile-section" aria-labelledby="profile-edit-heading">
+            <h4 id="profile-edit-heading" className="td-approvals-section-title">Profile edit requests</h4>
+            <ProfileEditApprovalsPanel filter={filter} search={search} onViewRestaurant={setProfileRequest} />
+          </section>}
         </div>
       </div>
     </section>

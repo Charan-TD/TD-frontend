@@ -61,7 +61,7 @@ export const profileEditRequestsApi = baseApi.injectEndpoints({
       query: (id) => ({ url: `/admin/restaurant-profile-requests/${id}/approve`, method: "PATCH" }),
       invalidatesTags: [
         { type: "ProfileEditRequest", id: "LIST" },
-        { type: "Restaurant", id: "LIST" },
+        { type: "Restaurant" },
       ],
     }),
 
