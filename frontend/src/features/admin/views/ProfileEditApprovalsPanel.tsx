@@ -1,15 +1,11 @@
 "use client";
 
-import { UserAvatar } from "../components/UserAvatar";
+import { InitialsAvatar } from "../components/InitialsAvatar";
+import { PageFooter } from "../components/PageFooter";
 import { useMemo, useState } from "react";
-import { ConfirmDialog } from "../components/ConfirmDialog";
-import { SoftGreenButton } from "../components/SoftGreenButton";
-import { LocationMap } from "../components/LocationMap";
-import { RefreshButton } from "../components/RefreshButton";
-import { ManagementActionButton } from "../components/ManagementActionButton";
-import { ReviewModal } from "../components/ReviewModal";
+import { ApprovalDialog } from "../components/ApprovalDialog";
 import { SkeletonTable } from "../components/Skeleton";
-import { formatStatusLabel } from "../models/formatStatusLabel";
+import { TransientSuccessMessage } from "../components/TransientSuccessMessage";
 import { useGetRestaurantsQuery } from "../../restaurants/api/restaurantsApi";
 import {
   useGetRegistrationRequestsQuery,
@@ -22,7 +18,8 @@ import {
   type ProfileEditRequest,
   type ProfileEditStatus,
 } from "../../restaurants/api/profileEditRequestsApi";
-import { STATUS_FILTERS, errorMessage, formatDate, ridersOwnerLabel, str } from "./approvalShared";
+import { displayProfileChanges } from "./profileEditChanges";
+import { errorMessage, formatDate, ridersOwnerLabel, str } from "./approvalShared";
 
 const FIELD_LABELS: Record<string, string> = {
   rest_name: "Restaurant name",
@@ -64,8 +61,6 @@ export function Value({ field, value }: { field: string; value: unknown }) {
   return <>{str(value)}</>;
 }
 
-const LOCATION_FIELDS = ["house_no", "landmark", "city", "state", "pincode", "lat", "lon"];
-
 const shortId = (request: ProfileEditRequest) => `Restaurant ${request.restaurantId.slice(0, 8)}`;
 
 /** A name stored on the request itself (previous values), if the backend included one. */
@@ -81,16 +76,22 @@ function nameFromRequest(request: ProfileEditRequest): string | null {
  * The restaurants list can miss a restaurant (it is paged and filtered), so when
  * the name is not already known, load that one restaurant by its id.
  */
-function RestaurantName({ request, knownName, logoUrl }: { request: ProfileEditRequest; knownName: string | null; logoUrl: string | null }) {
+function ProfileEditCard({ request, knownName, logoUrl, onOpen, onApprove, onReject }: { request: ProfileEditRequest; knownName: string | null; logoUrl: string | null; onOpen: () => void; onApprove: () => void; onReject: () => void }) {
   const { data } = useGetRestaurantReviewQuery(request.restaurantId, { skip: !!knownName || !request.restaurantId });
   const name = knownName ?? data?.name ?? shortId(request);
-  return <div className="user-cell"><UserAvatar name={name} imageUrl={logoUrl} size="medium" /><span>{name}</span></div>;
+  const fields = displayProfileChanges(request.requestedChanges).map(({ field }) => labelFor(field)).join(", ") || "-";
+  return <article className="td-approval-card">
+    <header><InitialsAvatar name={name} imageUrl={logoUrl} size={36} /><span><button type="button" className="td-approval-name" onClick={onOpen}>{name}</button><small>Profile edit ? Submitted {formatDate(request.createdAt)}</small></span><button type="button" className="td-view-link td-approval-view" onClick={onOpen}>View</button></header>
+    <dl><div><dt>Changes</dt><dd>{fields}</dd></div></dl>
+    <footer>{request.status === "pending" && <><button type="button" className="td-btn td-btn--small td-btn--reject" onClick={onReject}>Reject</button><button type="button" className="td-btn td-btn--small td-btn--approve" onClick={onApprove}>Approve</button></>}</footer>
+  </article>;
 }
 
-export function ProfileEditApprovalsPanel() {
-  const [filter, setFilter] = useState<ProfileEditStatus>("pending");
+export function ProfileEditApprovalsPanel({ filter, search, onViewRestaurant }: { filter: ProfileEditStatus; search: string; onViewRestaurant: (request: ProfileEditRequest) => void }) {
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<ProfileEditRequest | null>(null);
   const [confirmApprove, setConfirmApprove] = useState(false);
+  const [success, setSuccess] = useState<{ message: string; id: number } | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
@@ -98,12 +99,10 @@ export function ProfileEditApprovalsPanel() {
   const {
     data: requests = [],
     isLoading,
-    isFetching,
     isError,
     error,
-    refetch,
   } = useGetProfileEditRequestsQuery(filter);
-  const { data: restaurants = [], refetch: refetchRestaurants } = useGetRestaurantsQuery();
+  const { data: restaurants = [] } = useGetRestaurantsQuery();
   // Registration requests carry each restaurant's name with its id, and cover restaurants
   // the restaurants list may leave out.
   const registrations = [
@@ -140,9 +139,8 @@ export function ProfileEditApprovalsPanel() {
     names.get(request.restaurantId) ?? nameFromRequest(request);
 
   // The open request also needs its name in titles and messages.
-  const hasLocationChange = !!selected && LOCATION_FIELDS.some((key) => key in selected.requestedChanges);
   const { data: selectedRestaurant } = useGetRestaurantReviewQuery(selected?.restaurantId ?? "", {
-    skip: !selected || (!!knownNameOf(selected) && !hasLocationChange),
+    skip: !selected || !!knownNameOf(selected),
   });
   const nameOf = (request: ProfileEditRequest) =>
     knownNameOf(request) ?? (selected?.id === request.id ? selectedRestaurant?.name : undefined) ?? shortId(request);
@@ -159,9 +157,9 @@ export function ProfileEditApprovalsPanel() {
     if (!selected) return;
     try {
       await approve(selected.id).unwrap();
+      setSuccess((previous) => ({ message: "Restaurant profile changes approved successfully.", id: (previous?.id ?? 0) + 1 }));
       closeAll();
     } catch (err) {
-      setConfirmApprove(false);
       setActionError(errorMessage(err));
     }
   };
@@ -170,80 +168,24 @@ export function ProfileEditApprovalsPanel() {
     if (!selected || !reason.trim()) return;
     try {
       await reject({ id: selected.id, rejection_reason: reason.trim() }).unwrap();
+      setSuccess((previous) => ({ message: "Restaurant profile changes rejected successfully.", id: (previous?.id ?? 0) + 1 }));
       closeAll();
     } catch (err) {
       setActionError(errorMessage(err));
     }
   };
 
-  const changes = selected ? Object.entries(selected.requestedChanges) : [];
-
-  // The requested address: changed fields from the request, the rest from the restaurant as it is now.
-  const addressFrom = (read: (key: string, live: unknown) => unknown) => {
-    const r = selectedRestaurant;
-    return [
-      read("house_no", r?.house_no),
-      read("landmark", r?.landmark),
-      read("city", r?.city),
-      read("state", r?.state),
-      read("pincode", r?.pincode),
-    ]
-      .map((value) => (value == null ? "" : String(value).trim()))
-      .filter(Boolean)
-      .join(", ");
-  };
-  // Current: what the restaurant has now (the request's stored previous values win, as the live
-  // record may already carry the change). Requested: changed fields from the request.
-  const currentAddress = selected
-    ? addressFrom((key, live) => (key in selected.previousValues ? selected.previousValues[key] : live))
-    : "";
-  const requestedAddress = selected
-    ? addressFrom((key, live) => (key in selected.requestedChanges ? selected.requestedChanges[key] : live))
-    : "";
-  const coords = (source: Record<string, unknown> | undefined, live?: Record<string, unknown>) => {
-    const lat = source?.lat ?? live?.lat ?? live?.latitude;
-    const lon = source?.lon ?? live?.lon ?? live?.longitude;
-    return lat != null && lon != null ? { lat, lon } : { lat: null, lon: null };
-  };
-  const currentCoords = selected ? coords(selected.previousValues, selectedRestaurant) : coords(undefined);
-  const requestedCoords = selected
-    ? selected.requestedChanges.lat != null && selected.requestedChanges.lon != null
-      ? { lat: selected.requestedChanges.lat, lon: selected.requestedChanges.lon }
-      : { lat: null, lon: null }
-    : { lat: null, lon: null };
-  // Location fields are compared on the maps below, so the table lists the other changes only.
-  const otherChanges = changes.filter(([field]) => !LOCATION_FIELDS.includes(field));
+  const term = search.trim().toLowerCase();
+  const matching = requests.filter((request) => !term || [knownNameOf(request), request.restaurantId, ...Object.values(request.previousValues)].some((value) => typeof value === "string" && value.toLowerCase().includes(term)));
+  const totalPages = Math.max(1, Math.ceil(matching.length / 10));
+  const currentPage = Math.min(page, totalPages);
+  const visible = matching.slice((currentPage - 1) * 10, currentPage * 10);
+  const [resetKey, setResetKey] = useState(`${filter}|${search}`);
+  if (resetKey !== `${filter}|${search}`) { setResetKey(`${filter}|${search}`); setPage(1); }
 
   return (
     <div className="approval-panel">
-      <div className="approval-filters" role="tablist">
-        {STATUS_FILTERS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={filter === item.id}
-            className={filter === item.id ? "primary-button" : "secondary-button"}
-            onClick={() => {
-              setFilter(item.id);
-              closeAll();
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-
-        <RefreshButton
-          refreshing={isFetching}
-          label="profile edit requests"
-          onRefresh={() => {
-            refetch();
-            refetchRestaurants();
-            registrations.forEach((query) => query.refetch());
-          }}
-        />
-      </div>
-
+      <TransientSuccessMessage key={success?.id} message={success?.message} />
       {isError && (
         <div className="api-state api-state--error">
           Unable to load profile edit requests. Server said: {errorMessage(error)}
@@ -252,192 +194,26 @@ export function ProfileEditApprovalsPanel() {
 
       {isLoading && <SkeletonTable columns={["Restaurant", "Submitted", "Changes", "Status"]} />}
 
-      {!isLoading && !isError && requests.length === 0 && (
-        <div className="api-state">No {filter} profile edit requests.</div>
+      {!isLoading && !isError && matching.length === 0 && (
+        <div className="api-state">{term ? `No profile edit requests match "${search.trim()}".` : `No ${filter} profile edit requests.`}</div>
       )}
-
-      {!isLoading && !isError && requests.length > 0 && (
-        <div className="user-table-wrap">
-          <table className="user-table">
-            <thead>
-              <tr>
-                <th>Restaurant</th>
-                <th>Submitted</th>
-                <th>Changes</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((request) => (
-                <tr key={request.id}>
-                  <td>
-                    <RestaurantName request={request} knownName={knownNameOf(request)} logoUrl={logos.get(request.restaurantId) ?? null} />
-                  </td>
-                  <td>{formatDate(request.createdAt)}</td>
-                  <td>{Object.keys(request.requestedChanges).map(labelFor).join(", ") || "-"}</td>
-                  <td>
-                    <span className={`status-pill${String(request.status).toLowerCase() === "approved" ? " status-pill--live" : ""}`}>
-                      <i />
-                      {formatStatusLabel(request.status)}
-                    </span>
-                  </td>
-                  <td>
-                    <ManagementActionButton
-                      action="review"
-                      ariaLabel={`Review ${nameOf(request)}`}
-                      onClick={() => {
-                        setActionError(null);
-                        setSelected(request);
-                      }}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {!isLoading && !isError && matching.length > 0 && <>
+        <div className="td-approval-grid">
+          {visible.map((request) => <ProfileEditCard key={request.id} request={request} knownName={knownNameOf(request)} logoUrl={logos.get(request.restaurantId) ?? null}
+            onOpen={() => onViewRestaurant(request)}
+            onApprove={() => { setActionError(null); setSelected(request); setConfirmApprove(true); }}
+            onReject={() => { setActionError(null); setSelected(request); setRejecting(true); }} />)}
         </div>
-      )}
+        <PageFooter page={currentPage} totalPages={totalPages} total={matching.length} pageSize={10} shown={visible.length} noun="profile edit requests" onChange={setPage} />
+      </>}
 
-      {selected && !confirmApprove && !rejecting && (
-        <ReviewModal
-          title={nameOf(selected)}
-          subtitle={`Profile edit requested ${formatDate(selected.createdAt)}`}
-          status={selected.status}
-          onClose={closeAll}
-          footer={
-            <>
-              {actionError && <span className="review-modal__error">{actionError}</span>}
-              <button type="button" className="secondary-button" onClick={closeAll}>
-                Close
-              </button>
-              {selected.status === "pending" && (
-                <>
-                  <button type="button" className="secondary-button" onClick={() => setRejecting(true)}>
-                    Reject
-                  </button>
-                  <SoftGreenButton onClick={() => setConfirmApprove(true)}>
-                    Approve
-                  </SoftGreenButton>
-                </>
-              )}
-            </>
-          }
-        >
-          {selected.status === "rejected" && selected.rejectionReason && (
-            <div className="api-state api-state--error review-card--wide">Rejected: {selected.rejectionReason}</div>
-          )}
-          {hasLocationChange && (
-            <section className="review-card review-card--wide">
-              <h4>Location change</h4>
-              <div className="location-compare">
-                <div>
-                  <p className="location-compare__title">Current location</p>
-                  <p className="location-compare__address">{currentAddress || "-"}</p>
-                  <LocationMap
-                    latitude={currentCoords.lat}
-                    longitude={currentCoords.lon}
-                    address={currentAddress}
-                    label={`${nameOf(selected)} (current)`}
-                  />
-                </div>
-                <div>
-                  <p className="location-compare__title">Requested location</p>
-                  <p className="location-compare__address">{requestedAddress || "-"}</p>
-                  <LocationMap
-                    latitude={requestedCoords.lat}
-                    longitude={requestedCoords.lon}
-                    address={requestedAddress}
-                    label={`${nameOf(selected)} (requested)`}
-                  />
-                </div>
-              </div>
-            </section>
-          )}
-          {otherChanges.length > 0 && (
-          <section className="review-card review-card--wide">
-            <h4>Requested changes</h4>
-            <div className="approval-compare">
-              <div className="approval-compare-head">
-                <span>Field</span>
-                <span>Current</span>
-                <span>Requested</span>
-              </div>
-              {otherChanges.map(([field, value]) => (
-                <div className="approval-compare-row" key={field}>
-                  <span>{labelFor(field)}</span>
-                  <span>
-                    <Value field={field} value={selected.previousValues[field]} />
-                  </span>
-                  <strong>
-                    <Value field={field} value={value} />
-                  </strong>
-                </div>
-              ))}
-            </div>
-          </section>
-          )}
-          {changes.length === 0 && (
-            <div className="api-state review-card--wide">No change details were returned.</div>
-          )}
-        </ReviewModal>
-      )}
+      <ApprovalDialog open={confirmApprove || rejecting} action={rejecting ? "reject" : "approve"}
+        title={rejecting ? "Reject these changes?" : "Approve these changes?"}
+        description={rejecting ? "The restaurant will see your reason for rejection." : "The requested changes will be applied to this restaurant."}
+        details={selected ? [["Restaurant", nameOf(selected)]] : []} reason={reason} onReasonChange={setReason}
+        error={actionError} busy={approving || rejectingNow} onConfirm={rejecting ? onReject : onApprove}
+        onCancel={closeAll} />
 
-      <ConfirmDialog
-        open={confirmApprove}
-        title="Approve these changes?"
-        message={
-          selected && (
-            <>
-              The requested changes will be applied to <strong>{nameOf(selected)}</strong>.
-            </>
-          )
-        }
-        confirmLabel="Approve"
-        confirmButtonTone="soft-green"
-        busyLabel="Approving…"
-        busy={approving}
-        onConfirm={onApprove}
-        onCancel={() => setConfirmApprove(false)}
-      />
-
-      {rejecting && selected && (
-        <div className="modal-backdrop" onClick={() => !rejectingNow && setRejecting(false)}>
-          <div
-            className="modal-card modal-card--pop approval-detail"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Reject profile changes"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h3>Reject changes for {nameOf(selected)}</h3>
-            <label htmlFor="reject-edit-reason">Reason (shown to the restaurant)</label>
-            <textarea
-              id="reject-edit-reason"
-              rows={4}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="e.g. PAN document does not match owner details"
-              autoFocus
-            />
-            {actionError && <div className="api-state api-state--error">{actionError}</div>}
-            <div className="modal-actions">
-              <button type="button" className="secondary-button" disabled={rejectingNow} onClick={() => setRejecting(false)}>
-                Back
-              </button>
-              <button
-                type="button"
-                className="primary-button confirm-dialog-danger"
-                disabled={rejectingNow || !reason.trim()}
-                data-tooltip={!reason.trim() ? "Enter a reason to reject" : undefined}
-                onClick={onReject}
-              >
-                {rejectingNow ? "Rejecting…" : "Reject"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,14 +1,13 @@
 "use client";
 
-import { Icon } from "../components/Icon";
 import { useState, type ReactNode } from "react";
-import { ConfirmDialog } from "../components/ConfirmDialog";
-import { SoftGreenButton } from "../components/SoftGreenButton";
+import { ApprovalDialog } from "../components/ApprovalDialog";
 import { LocationMap } from "../components/LocationMap";
 import { InitialsAvatar } from "../components/InitialsAvatar";
 import { PageFooter } from "../components/PageFooter";
-import { ReviewModal } from "../components/ReviewModal";
+import { RestaurantDetailsView } from "./RestaurantDetailsView";
 import { SkeletonTable } from "../components/Skeleton";
+import { TransientSuccessMessage } from "../components/TransientSuccessMessage";
 import { formatStatusLabel } from "../models/formatStatusLabel";
 import {
   useDecideRegistrationMutation,
@@ -20,7 +19,8 @@ import {
 } from "../../restaurants/api/registrationRequestsApi";
 import { publicRestaurantId } from "../../restaurants/api/restaurantId";
 import { cuisineNames, useGetCuisinesQuery } from "../../restaurants/api/cuisinesApi";
-import { errorMessage, formatDate, ridersOwnerLabel, str } from "./approvalShared";
+import { errorMessage, ridersOwnerLabel, str } from "./approvalShared";
+import { WEEK, clock, type DayHours } from "./restaurantHours";
 
 const PHOTOS: { key: string; label: string }[] = [
   { key: "logo_url", label: "Logo" },
@@ -41,30 +41,6 @@ function Card({ title, rows, wide = false }: { title: string; rows: [string, Rea
       </dl>
     </section>
   );
-}
-
-export const WEEK: { key: string; label: string }[] = [
-  { key: "mon", label: "Monday" },
-  { key: "tue", label: "Tuesday" },
-  { key: "wed", label: "Wednesday" },
-  { key: "thu", label: "Thursday" },
-  { key: "fri", label: "Friday" },
-  { key: "sat", label: "Saturday" },
-  { key: "sun", label: "Sunday" },
-];
-
-export type DayHours = {
-  is_open?: boolean;
-  is_24_hours?: boolean;
-  slots?: { opening_time?: string; closing_time?: string }[];
-};
-
-/** "15:30" -> "3:30 PM" */
-export function clock(time: string | undefined): string {
-  const match = /^(\d{1,2}):(\d{2})/.exec(time ?? "");
-  if (!match) return time ?? "-";
-  const hour = Number(match[1]);
-  return `${hour % 12 || 12}:${match[2]} ${hour >= 12 ? "PM" : "AM"}`;
 }
 
 /**
@@ -260,13 +236,15 @@ const documentChips = (request: RegistrationRequest) => {
   ];
 };
 
-export function RegistrationApprovalsPanel({ filter, search }: { filter: RegistrationStatus; search: string }) {
+export function RegistrationApprovalsPanel({ filter, search, onReviewChange }: { filter: RegistrationStatus; search: string; onReviewChange: (open: boolean) => void }) {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<RegistrationRequest | null>(null);
+  const [viewingDetails, setViewingDetails] = useState(false);
   const [confirmApprove, setConfirmApprove] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<{ message: string; id: number } | null>(null);
 
   const {
     data: requests = [],
@@ -280,6 +258,8 @@ export function RegistrationApprovalsPanel({ filter, search }: { filter: Registr
 
   const closeAll = () => {
     setSelected(null);
+    setViewingDetails(false);
+    onReviewChange(false);
     setConfirmApprove(false);
     setRejecting(false);
     setReason("");
@@ -290,6 +270,7 @@ export function RegistrationApprovalsPanel({ filter, search }: { filter: Registr
     if (!selected) return;
     try {
       await decide({ requestId: selected.requestId, phone: recordText(selected, "owner_mobile"), decision: "ACCEPTED" }).unwrap();
+      setSuccess((previous) => ({ message: "Restaurant approved successfully.", id: (previous?.id ?? 0) + 1 }));
       closeAll();
     } catch (err) {
       setConfirmApprove(false);
@@ -306,6 +287,7 @@ export function RegistrationApprovalsPanel({ filter, search }: { filter: Registr
         decision: "REJECTED",
         rejection_reason: reason.trim(),
       }).unwrap();
+      setSuccess((previous) => ({ message: "Restaurant rejected successfully.", id: (previous?.id ?? 0) + 1 }));
       closeAll();
     } catch (err) {
       setActionError(errorMessage(err));
@@ -323,18 +305,28 @@ export function RegistrationApprovalsPanel({ filter, search }: { filter: Registr
   if (resetKey !== `${filter}|${search}`) {
     setResetKey(`${filter}|${search}`);
     setPage(1);
-    closeAll();
+    setSelected(null);
+    setViewingDetails(false);
+    setConfirmApprove(false);
+    setRejecting(false);
+    setReason("");
+    setActionError(null);
   }
 
   const open = (request: RegistrationRequest, action?: "approve" | "reject") => {
     setActionError(null);
     setSelected(request);
+    setViewingDetails(!action);
+    onReviewChange(!action);
     if (action === "approve") setConfirmApprove(true);
     if (action === "reject") setRejecting(true);
   };
 
   return (
     <div className="approval-panel">
+      <TransientSuccessMessage key={success?.id} message={success?.message} />
+      <div hidden={viewingDetails}>
+      {actionError && !rejecting && !viewingDetails && <div className="api-state api-state--error" role="alert">{actionError}</div>}
       {isError && (
         <div className="api-state api-state--error">
           Unable to load registration requests. Server said: {errorMessage(error)}
@@ -361,6 +353,7 @@ export function RegistrationApprovalsPanel({ filter, search }: { filter: Registr
                       <button type="button" className="td-approval-name" onClick={() => open(request)}>{request.restaurantName}</button>
                       <small>{[request.restaurantType ? formatStatusLabel(request.restaurantType) : null, `Submitted ${shortDate(request.createdAt)}`].filter(Boolean).join(" · ")}</small>
                     </span>
+                    <button type="button" className="td-view-link td-approval-view" onClick={() => open(request)}>View</button>
                   </header>
                   <dl>
                     <div><dt>Owner</dt><dd>{request.ownerName ?? "-"}</dd></div>
@@ -369,7 +362,6 @@ export function RegistrationApprovalsPanel({ filter, search }: { filter: Registr
                   </dl>
                   <footer>
                     {request.status === "pending" && <button type="button" className="td-btn td-btn--small td-btn--reject" onClick={() => open(request, "reject")}>Reject</button>}
-                    <button type="button" className="td-view-link" onClick={() => open(request)}>View</button>
                     {request.status === "pending" && <button type="button" className="td-btn td-btn--small td-btn--approve" onClick={() => open(request, "approve")}>Approve</button>}
                   </footer>
                 </article>
@@ -380,102 +372,39 @@ export function RegistrationApprovalsPanel({ filter, search }: { filter: Registr
         </>
       )}
 
-      {selected && !confirmApprove && !rejecting && (
-        <ReviewModal
-          title={selected.restaurantName}
-          subtitle={`Submitted ${formatDate(selected.createdAt)}`}
-          status={selected.status}
-          onClose={closeAll}
-          footer={
+      </div>
+      {selected && viewingDetails && (
+        <RestaurantDetailsView
+          restaurantId={selected.restaurantId}
+          restaurantName={selected.restaurantName}
+          fallback={selected.restaurantRecord}
+          onBack={closeAll}
+          approval={{ status: selected.status, submittedAt: selected.createdAt, rejectionReason: selected.status === "rejected" ? selected.rejectionReason : null, actions:
             <>
               {actionError && <span className="review-modal__error">{actionError}</span>}
-              <button type="button" className="secondary-button" onClick={closeAll}>
-                Close
-              </button>
               {selected.status === "pending" && (
                 <>
-                  <button type="button" className="secondary-button" onClick={() => setRejecting(true)}>
+                  <button type="button" className="td-btn td-btn--small td-btn--reject" onClick={() => setRejecting(true)}>
                     Reject
                   </button>
-                  <SoftGreenButton onClick={() => setConfirmApprove(true)}>
+                  <button type="button" className="td-btn td-btn--small td-btn--approve" onClick={() => setConfirmApprove(true)}>
                     Approve
-                  </SoftGreenButton>
+                  </button>
                 </>
               )}
             </>
-          }
-        >
-          {selected.status === "rejected" && selected.rejectionReason && (
-            <div className="api-state api-state--error review-card--wide">Rejected: {selected.rejectionReason}</div>
-          )}
-          {selected.ridersOwner && (
-            <div className={`riders-banner riders-banner--${selected.ridersOwner.toLowerCase() === "traindhaba" ? "platform" : "own"} review-card--wide`}>
-              <span className="riders-banner__icon"><Icon name="rider" size={18} /></span>
-              <div>
-                <strong>{ridersOwnerLabel(selected.ridersOwner)}</strong>
-                <span>{selected.ridersOwner.toLowerCase() === "traindhaba" ? "Requested riders from Train Dhaba for this restaurant's orders." : "This restaurant will deliver its orders with its own riders."}</span>
-              </div>
-            </div>
-          )}
-          <ReviewDetails restaurantId={selected.restaurantId} fallback={selected.restaurantRecord} />
-        </ReviewModal>
+          }}
+        />
       )}
 
-      <ConfirmDialog
-        open={confirmApprove}
-        title="Approve this restaurant?"
-        message={
-          selected && (
-            <>
-              <strong>{selected.restaurantName}</strong> will become active and its owner will be able to sign in.{selected.ridersOwner && <><br />Delivery: <strong>{ridersOwnerLabel(selected.ridersOwner)}</strong></>}
-            </>
-          )
-        }
-        confirmLabel="Approve"
-        confirmButtonTone="soft-green"
-        busyLabel="Approving…"
-        busy={deciding}
-        onConfirm={onApprove}
-        onCancel={() => setConfirmApprove(false)}
-      />
+      <ApprovalDialog open={confirmApprove || rejecting} action={rejecting ? "reject" : "approve"}
+        title={rejecting ? "Reject this restaurant?" : "Approve this restaurant?"}
+        description={rejecting ? "The owner will see your reason for rejection." : "It will go live and the owner will be able to sign in."}
+        details={selected ? [["Restaurant", selected.restaurantName], ...(selected.ridersOwner ? [["Delivery", ridersOwnerLabel(selected.ridersOwner)] as [string, string]] : [])] : []}
+        reason={reason} onReasonChange={setReason} error={actionError} busy={deciding}
+        onConfirm={rejecting ? onReject : onApprove}
+        onCancel={() => { setRejecting(false); setConfirmApprove(false); setReason(""); setActionError(null); if (!viewingDetails) setSelected(null); }} />
 
-      {rejecting && selected && (
-        <div className="modal-backdrop" onClick={() => !deciding && setRejecting(false)}>
-          <div
-            className="modal-card modal-card--pop approval-detail"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Reject registration"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h3>Reject {selected.restaurantName}</h3>
-            <label htmlFor="reject-reason">Reason (shown to the restaurant)</label>
-            <textarea
-              id="reject-reason"
-              rows={4}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="e.g. Submitted business documents are incomplete"
-              autoFocus
-            />
-            {actionError && <div className="api-state api-state--error">{actionError}</div>}
-            <div className="modal-actions">
-              <button type="button" className="secondary-button" disabled={deciding} onClick={() => setRejecting(false)}>
-                Back
-              </button>
-              <button
-                type="button"
-                className="primary-button confirm-dialog-danger"
-                disabled={deciding || !reason.trim()}
-                data-tooltip={!reason.trim() ? "Enter a reason to reject" : undefined}
-                onClick={onReject}
-              >
-                {deciding ? "Rejecting…" : "Reject"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
