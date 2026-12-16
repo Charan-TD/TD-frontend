@@ -6,9 +6,7 @@
  * - Do not hard-code a colour that has a token here. Import `colors`.
  * - Variables in `:root` of `globals.css` that appear in `cssVariableTokens`
  *   must keep the same value; `tests/design-tokens.test.cjs` fails if they drift.
- * - Values below were captured from the code as it was (no visual change).
- *   Choosing ONE brand orange is a design decision still to be made: see
- *   `legacyOranges`.
+ * - The primary brand orange is shared across CSS and MUI.
  */
 
 export const colors = {
@@ -48,17 +46,15 @@ export const colors = {
 } as const;
 
 /**
- * Oranges that are hard-coded in places today and differ from the brand orange.
- * They are kept so nothing changes visually. Retire them by picking one brand
- * orange and replacing these with it.
+ * MUI palette and search focus values retained for existing consumers.
  */
 export const legacyOranges = {
   /** MUI theme primary (rarely visible: most MUI parts are styled by `sx`). */
-  muiPrimary: "#ff5a0a",
+  muiPrimary: "#ee5b00",
   muiPrimaryDark: "#e84e00",
   muiPrimaryLight: "#fff1e8",
   /** Focus border of the list search box (the range select uses `colors.orange`). */
-  focusSearch: "#ff6b21",
+  focusSearch: "#ee5b00",
 } as const;
 
 /** Mirrors `--radius-1..4` in globals.css (defined in its last `:root` block). */

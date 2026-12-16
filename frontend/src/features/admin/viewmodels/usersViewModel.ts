@@ -90,7 +90,7 @@ export function useUsersViewModel(
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
-  const toggleBlock = async (user: CustomerUser) => {
+  const toggleBlock = async (user: CustomerUser, reason: string) => {
     setErrorMessage("");
     setSuccessMessage("");
 
@@ -99,8 +99,9 @@ export function useUsersViewModel(
 
     try {
       const updated = await updateStatus({
-        id: user.id,
+        id: user.customer_id || user.id,
         status: nextStatus,
+        reason,
       }).unwrap();
 
       const action = nextStatus === "inactive" ? "blocked" : "unblocked";
@@ -108,9 +109,10 @@ export function useUsersViewModel(
 
       setSelectedUser((current) =>
         current?.id === user.id
-          ? { ...current, ...updated, status: updated?.status ?? nextStatus.toUpperCase() }
+          ? { ...current, ...updated, status: updated?.status ?? nextStatus.toUpperCase(), ...(nextStatus === "inactive" ? { reason: updated?.reason ?? reason } : { reason: null, status_reason: null }) }
           : current
       );
+      return true;
     } catch (error) {
       const data = (error as { data?: { message?: unknown } })?.data;
       setErrorMessage(
@@ -118,6 +120,7 @@ export function useUsersViewModel(
           ? data.message
           : "Unable to update user status. Please try again."
       );
+      return false;
     }
   };
 

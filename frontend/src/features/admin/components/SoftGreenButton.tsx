@@ -18,7 +18,7 @@ export function SoftGreenButton({ className, sx, variant = "contained", ...props
         fontWeight: 600,
         textTransform: "none",
         boxShadow: "none",
-        "&:hover": { borderColor: "#b9d8c6", color: "#195a40", backgroundColor: "#dcece2", boxShadow: "none" },
+        "&:hover": { borderColor: "#cfe3d7", color: "#246b4e", backgroundColor: "#eaf4ee", boxShadow: "none" },
       }, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])]}
     />
   );

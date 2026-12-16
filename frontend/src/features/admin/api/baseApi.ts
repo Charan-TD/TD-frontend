@@ -22,8 +22,6 @@ const rawBaseQuery = fetchBaseQuery({
   baseUrl: API_BASE_URL,
 
   prepareHeaders: (headers) => {
-    headers.set("Content-Type", "application/json");
-
     if (typeof window !== "undefined") {
       const accessToken = localStorage.getItem(ACCESS_TOKEN_KEY);
 
@@ -86,9 +84,8 @@ export const baseApi = createApi({
     "Role",
     "Permission",
     "RecommendedMenu",
+    "Complaint",
     "ReviewReply",
-    "Rating",
-    "QtyType",
   ],
 
   endpoints: () => ({}),

@@ -16,8 +16,15 @@ export type GroupOrder = {
   status: string;
   restaurantId: string | null;
   restaurantName: string | null;
+  riderId: string | null;
+  riderName: string | null;
+  riderPhone: string | null;
   createdAt: string | null;
 };
+export function groupOrderTab(order: GroupOrder): "requests" | "assigned" | "delivered" {
+  if (order.status.trim().toUpperCase() === "DELIVERED") return "delivered";
+  return order.restaurantId ? "assigned" : "requests";
+}
 export const GROUP_ORDER_STATUSES = ["PENDING", "CONTACTED", "CONFIRMED", "CANCELLED", "COMPLETED"] as const;
 export type GroupOrderStatus = (typeof GROUP_ORDER_STATUSES)[number];
 export type GroupOrderRestaurant = { id: string; name: string };
@@ -36,7 +43,9 @@ function responseRows(response: unknown, field: string): Record<string, unknown>
 }
 
 export function normalizeGroupOrders(response: unknown): GroupOrder[] {
-  return responseRows(response, "group_orders").map((row, index) => ({
+  return responseRows(response, "group_orders").map((row, index) => {
+    const rider = row.rider && typeof row.rider === "object" && !Array.isArray(row.rider) ? row.rider as Record<string, unknown> : {};
+    return ({
     uuid: groupOrderUuid(row.uuid) ?? groupOrderUuid(row.id) ?? groupOrderUuid(row.group_order_id),
     // Prefer server identity. The fallback display key is never an assignment ID.
     key: groupOrderUuid(row.uuid) ?? groupOrderUuid(row.id) ?? groupOrderUuid(row.group_order_id) ?? `${JSON.stringify([row.group_order_id, row.contact_name, row.mobile_number, row.created_at, row.order_details])}:${index}`,
@@ -47,11 +56,15 @@ export function normalizeGroupOrders(response: unknown): GroupOrder[] {
     pnr: text(row.pnr),
     groupSize: Number.isInteger(row.group_size) ? Number(row.group_size) : null,
     details: text(row.order_details) ?? "No order details provided.",
-    status: text(row.status) ?? "PENDING",
+    status: text(row.status) ?? "",
     restaurantId: text(row.restaurant_id),
     restaurantName: text(row.restaurant_name),
+    riderId: text(rider.id) ?? text(row.rider_id),
+    riderName: text(rider.name),
+    riderPhone: text(rider.phone),
     createdAt: text(row.created_at),
-  }));
+  });
+  });
 }
 
 export function normalizeGroupOrderRestaurants(response: unknown): GroupOrderRestaurant[] {

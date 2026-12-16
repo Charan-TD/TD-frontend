@@ -4,7 +4,7 @@ import { InitialsAvatar } from "../components/InitialsAvatar";
 import { PageFooter } from "../components/PageFooter";
 import { useMemo, useState } from "react";
 import { ApprovalDialog } from "../components/ApprovalDialog";
-import { SkeletonTable } from "../components/Skeleton";
+import { SkeletonApprovalCards } from "../components/Skeleton";
 import { TransientSuccessMessage } from "../components/TransientSuccessMessage";
 import { useGetRestaurantsQuery } from "../../restaurants/api/restaurantsApi";
 import {
@@ -192,7 +192,7 @@ export function ProfileEditApprovalsPanel({ filter, search, onViewRestaurant }: 
         </div>
       )}
 
-      {isLoading && <SkeletonTable columns={["Restaurant", "Submitted", "Changes", "Status"]} />}
+      {isLoading && <SkeletonApprovalCards />}
 
       {!isLoading && !isError && matching.length === 0 && (
         <div className="api-state">{term ? `No profile edit requests match "${search.trim()}".` : `No ${filter} profile edit requests.`}</div>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { RiderRequestsView } from "./RiderRequestsView";
 
 import { Icon } from "../../admin/components/Icon";
+import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
 import { InitialsAvatar } from "../../admin/components/InitialsAvatar";
 import { SectionActions, SectionSearch } from "../../admin/components/SectionActions";
 import { SidePanel } from "../../admin/components/SidePanel";
@@ -43,6 +44,7 @@ function HandlerApprovalsView({ tabs }: { tabs: React.ReactNode }) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Card | null>(null);
+  const [decision, setDecision] = useState<{ card: Card; approve: boolean } | null>(null);
 
   const handlerCards: Card[] = handlers
     .filter((handler) => handler.status === "pending")
@@ -122,15 +124,16 @@ function HandlerApprovalsView({ tabs }: { tabs: React.ReactNode }) {
                 ))}
               </ul>
               <footer>
-                <button type="button" className="td-btn td-btn--small td-btn--reject" disabled={busy} onClick={() => void decide(card, false)}>Reject</button>
+                <button type="button" className="td-btn td-btn--small td-btn--reject" disabled={busy} onClick={() => setDecision({ card, approve: false })}>Reject</button>
                 <button type="button" className="td-view-link" onClick={() => setViewing(card)}>View</button>
-                <button type="button" className="td-btn td-btn--small td-btn--approve" disabled={busy || missing.length > 0} data-tooltip={missing.length ? "Documents are missing, so this can't be approved yet." : undefined} onClick={() => void decide(card, true)}>Approve</button>
+                <button type="button" className="td-btn td-btn--small td-btn--approve" disabled={busy || missing.length > 0} data-tooltip={missing.length ? "Documents are missing, so this can't be approved yet." : undefined} onClick={() => setDecision({ card, approve: true })}>Approve</button>
               </footer>
             </article>
           );
         })}
       </div>
       {!cards.length && !ridersQuery.isLoading && <div className="api-state">No {kind}s are waiting for approval.</div>}
+      <ConfirmDialog open={!!decision} tone={decision?.approve ? "default" : "danger"} title={`${decision?.approve ? "Approve" : "Reject"} handler?`} message={<>Confirm {decision?.approve ? "approval" : "rejection"} of <strong>{decision?.card.name}</strong>?</>} confirmLabel={decision?.approve ? "Approve" : "Reject"} busy={!!busyKey} busyLabel="Saving…" onCancel={() => setDecision(null)} onConfirm={() => { if (decision) void decide(decision.card, decision.approve).then(() => setDecision(null)); }} />
 
       <SidePanel open={!!viewing} onClose={() => setViewing(null)} title={viewing?.name ?? ""}
         header={viewing && <div className="td-ord-head"><h3>{viewing.name}</h3><p>{viewing.kind === "rider" ? "Rider" : "Handler"} · {applied(viewing.appliedDaysAgo)}</p></div>}

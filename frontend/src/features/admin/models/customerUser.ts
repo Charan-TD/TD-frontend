@@ -10,6 +10,8 @@ export type CustomerUser = {
   date_of_birth: string | null;
   gender: string | null;
   status: string;
+  reason?: string | null;
+  status_reason?: string | null;
   created_at: string;
   updated_at: string;
   user_type: UserType;

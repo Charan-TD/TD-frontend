@@ -38,7 +38,7 @@ export function RefreshButton({ onRefresh, refreshing, label = "this list" }: Re
         textTransform: "none",
         boxShadow: "none",
         whiteSpace: "nowrap",
-        "&:hover": { borderColor: colors.lineHover, backgroundColor: "#f8fafc", boxShadow: "none" },
+        "&:hover": { borderColor: colors.line, backgroundColor: "#fff", boxShadow: "none" },
         "& .MuiButton-startIcon": { mr: 0.75, ml: 0 },
       }}
     >

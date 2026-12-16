@@ -73,7 +73,7 @@ export function ManagementActionButton({
             backgroundColor: "transparent",
             boxShadow: "none",
             transition: "background-color .14s ease, transform .14s ease, color .14s ease",
-            "&:hover": { color, backgroundColor: "transparent", transform: "translateY(-1px)" },
+            "&:hover": { color, backgroundColor: "transparent" },
             "&.Mui-disabled": { opacity: 0.48, color, backgroundColor: "transparent" },
           }}
         >

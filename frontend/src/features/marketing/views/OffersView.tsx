@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 
 import { Icon } from "../../admin/components/Icon";
+import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
 import { PageFooter } from "../../admin/components/PageFooter";
 import { SectionActions, SectionSearch } from "../../admin/components/SectionActions";
 import { SidePanel } from "../../admin/components/SidePanel";
@@ -42,6 +43,7 @@ export function OffersView({ kind = "offer" }: { kind?: PromoKind }) {
   const [page, setPage] = useState(1);
   const [message, setMessage] = useState("");
   const [panel, setPanel] = useState<{ offer: Offer | null } | null>(null);
+  const [statusTarget, setStatusTarget] = useState<Offer | null>(null);
 
   const term = search.trim().toLowerCase();
   const scoped = offers.filter((offer) => !term || [offer.name, offer.note, offer.discount, offer.appliesTo, offer.shownOn].some((value) => value.toLowerCase().includes(term)));
@@ -84,7 +86,7 @@ export function OffersView({ kind = "offer" }: { kind?: PromoKind }) {
                   <td><div className="td-contact"><span>{offer.appliesTo}</span><small>{offer.shownOn}</small></div></td>
                   <td className="td-muted">{dayMonth(offer.start)} – {dayMonth(offer.end)}</td>
                   <td className="td-num td-muted">{offer.used == null ? "—" : `${offer.used.toLocaleString("en-IN")} orders`}</td>
-                  <td><StatusSwitch checked={offer.enabled} onLabel="On" offLabel="Off" label={`${offer.enabled ? "Turn off" : "Turn on"} ${offer.name}`} onChange={(next) => setPromoEnabled(kind, offer.id, next)} /></td>
+                  <td><StatusSwitch checked={offer.enabled} onLabel="On" offLabel="Off" label={`${offer.enabled ? "Turn off" : "Turn on"} ${offer.name}`} onChange={() => setStatusTarget(offer)} /></td>
                   <td className="td-th-right"><button type="button" className="td-icon-btn" aria-label={`Edit ${offer.name}`} onClick={() => setPanel({ offer })}><Icon name="edit" size={14} /></button></td>
                 </tr>
               ))}
@@ -96,12 +98,14 @@ export function OffersView({ kind = "offer" }: { kind?: PromoKind }) {
       </div>
 
       {panel && <OfferPanel key={panel.offer?.id ?? "new"} kind={kind} offer={panel.offer} onClose={() => setPanel(null)} onSaved={(text) => { setPanel(null); setMessage(text); }} />}
+      <ConfirmDialog open={!!statusTarget} tone={statusTarget?.enabled ? "danger" : "default"} title={`${statusTarget?.enabled ? "Turn off" : "Turn on"} ${noun}?`} message={<>Change the status of <strong>{statusTarget?.name}</strong>?</>} confirmLabel={statusTarget?.enabled ? "Turn off" : "Turn on"} onCancel={() => setStatusTarget(null)} onConfirm={() => { if (statusTarget) setPromoEnabled(kind, statusTarget.id, !statusTarget.enabled); setStatusTarget(null); }} />
     </section>
   );
 }
 
 function OfferPanel({ kind, offer, onClose, onSaved }: { kind: PromoKind; offer: Offer | null; onClose: () => void; onSaved: (message: string) => void }) {
   const [form, setForm] = useState<Form>(() => (offer ? toForm(offer) : blank()));
+  const [confirmStatus, setConfirmStatus] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const coupon = kind === "coupon";
   const noun = coupon ? "coupon" : "offer";
@@ -115,8 +119,9 @@ function OfferPanel({ kind, offer, onClose, onSaved }: { kind: PromoKind; offer:
   else if (form.start && form.end < form.start) errors.end = "The end can't be before the start.";
   const show = (key: keyof Form) => (showErrors ? errors[key] : undefined);
 
-  const submit = () => {
+  const submit = (confirmed = false) => {
     if (Object.keys(errors).length) return setShowErrors(true);
+    if (!confirmed && offer && form.enabled !== offer.enabled) { setConfirmStatus(true); return; }
     savePromo(kind, {
       id: offer?.id, name: form.name.trim(), note: form.note.trim(), discount: form.discount.trim(), appliesTo: form.appliesTo.trim() || "All restaurants", shownOn: form.shownOn.trim() || "Home banner",
       start: new Date(`${form.start}T00:00:00`).toISOString(), end: new Date(`${form.end}T23:59:00`).toISOString(), enabled: form.enabled,
@@ -125,8 +130,8 @@ function OfferPanel({ kind, offer, onClose, onSaved }: { kind: PromoKind; offer:
   };
 
   return (
-    <SidePanel open onClose={onClose} title={offer ? `Edit ${noun}` : `Create ${noun}`} description={coupon ? "Customers enter the code at checkout." : "Customers see live offers on the pages you choose."}
-      footer={<><button type="button" className="td-btn td-btn--small" onClick={onClose}>Cancel</button><button type="button" className="td-btn td-btn--primary td-btn--small" onClick={submit}>{offer ? "Save changes" : `Create ${noun}`}</button></>}>
+    <><SidePanel open onClose={onClose} title={offer ? `Edit ${noun}` : `Create ${noun}`} description={coupon ? "Customers enter the code at checkout." : "Customers see live offers on the pages you choose."}
+      footer={<><button type="button" className="td-btn td-btn--small" onClick={onClose}>Cancel</button><button type="button" className="td-btn td-btn--primary td-btn--small" onClick={() => submit()}>{offer ? "Save changes" : `Create ${noun}`}</button></>}>
       <div className="td-st-form">
         <Field label={coupon ? "Coupon code" : "Offer name"} error={show("name")}><input value={form.name} onChange={set("name")} placeholder={coupon ? "e.g. TRAIN50" : "e.g. 20% off biryani"} maxLength={coupon ? 20 : 80} /></Field>
         <label className="td-menu-field"><span>Who it&apos;s for</span><input value={form.note} onChange={set("note")} placeholder="e.g. New users only" maxLength={80} /></label>
@@ -144,6 +149,6 @@ function OfferPanel({ kind, offer, onClose, onSaved }: { kind: PromoKind; offer:
           <StatusSwitch checked={form.enabled} onLabel="On" offLabel="Off" label={`${coupon ? "Coupon" : "Offer"} status`} onChange={(next) => setForm({ ...form, enabled: next })} />
         </div>
       </div>
-    </SidePanel>
+    </SidePanel><ConfirmDialog open={confirmStatus} tone={form.enabled ? "default" : "danger"} title={`${form.enabled ? "Turn on" : "Turn off"} ${noun}?`} message={<>Save the status change for <strong>{form.name}</strong> along with the other edits?</>} confirmLabel="Save changes" onCancel={() => setConfirmStatus(false)} onConfirm={() => submit(true)} /></>
   );
 }

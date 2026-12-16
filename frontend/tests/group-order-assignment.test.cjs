@@ -15,6 +15,22 @@ const baseApi = { injectEndpoints({ endpoints: configure }) { endpoints = config
 const api = load('orders/api/groupOrdersApi.ts', { '../../admin/api/baseApi': { baseApi }, '../../restaurants/api/restaurantId': ids });
 const uuid = '516f39ed-c2b0-4520-a716-d2da934a70e3';
 const assignment = endpoints.assignGroupOrderRestaurant;
+test('preserves the status returned by the server and does not invent one', () => {
+  const rows = api.normalizeGroupOrders({ data: { group_orders: [{ status: 'OUT_FOR_DELIVERY' }, {}] } });
+  assert.equal(rows[0].status, 'OUT_FOR_DELIVERY');
+  assert.equal(rows[1].status, '');
+});
+test('maps rider details and separates delivered group orders from assigned and new requests', () => {
+  const [delivered, assigned, fresh, riderIdOnly] = api.normalizeGroupOrders({ data: { group_orders: [
+    { grp_ord_id: 'GRP-MNXLYA', status: 'DELIVERED', restaurant_id: 'SAMP-BKZQCI', rider_id: 'RID-ABD9F2', rider: { id: 'RID-ABD9F2', name: 'Rider name', phone: '9878967866' } },
+    { status: 'READY', restaurant_id: 'SAMP-BKZQCI', rider: null },
+    { status: 'PENDING', restaurant_id: null },
+    { status: 'READY', restaurant_id: 'SAMP-BKZQCI', rider_id: 'DP-123', rider: null },
+  ] } });
+  assert.deepEqual([delivered.riderId, delivered.riderName, delivered.riderPhone], ['RID-ABD9F2', 'Rider name', '9878967866']);
+  assert.equal(riderIdOnly.riderId, 'DP-123');
+  assert.deepEqual([delivered, assigned, fresh].map(api.groupOrderTab), ['delivered', 'assigned', 'requests']);
+});
 test('updated admin response preserves the display number and posts its public grp_ord_id', async () => {
   const response = { success: true, data: { group_orders: [{
     id: '8a0e3d08-30cd-485f-a97e-3ec1676026c0', grp_ord_id: 'GRP-D299KB',

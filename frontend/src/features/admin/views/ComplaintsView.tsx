@@ -1,121 +1,102 @@
 "use client";
 
 import { useState } from "react";
-
-import { Icon } from "../components/Icon";
+import { skipToken } from "@reduxjs/toolkit/query";
+import { useGetAdminComplaintMetricsQuery, useGetAdminComplaintQuery, useGetAdminComplaintsQuery, useReplyToAdminComplaintMutation, type ComplaintStatus } from "../api/complaintsApi";
 import { InitialsAvatar } from "../components/InitialsAvatar";
 import { PageFooter } from "../components/PageFooter";
+import { PeriodFilter, periodDate } from "../components/PeriodFilter";
+import type { Period } from "../models/dashboardPeriod";
 import { SectionSearch } from "../components/SectionActions";
 import { SidePanel } from "../components/SidePanel";
+import { SkeletonTable } from "../components/Skeleton";
 import { StatusTabs } from "../components/StatusTabs";
 import { TransientSuccessMessage } from "../components/TransientSuccessMessage";
-import { complaintStatusLabel, type Complaint, type ComplaintStatus } from "../models/complaints";
-import { replyToComplaint, useComplaints } from "../viewmodels/complaintsStore";
-import { shortDate } from "../viewmodels/userOrders";
+import { errorMessage } from "./approvalShared";
+import { RestaurantComplaintConversation } from "./RestaurantComplaintConversation";
+import { RestaurantRaisedComplaintsView } from "./RestaurantRaisedComplaintsView";
 
-const PAGE_SIZE = 8;
 type Filter = "all" | ComplaintStatus;
+const label: Record<ComplaintStatus, string> = { PENDING: "Pending", REPLIED: "Replied", RESOLVED: "Resolved" };
+const dateOf = (value: string | null | undefined) => {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+};
 
-export function ComplaintsView() {
-  const complaints = useComplaints();
+export function ComplaintsView({ canRead, canReply, initialKind = "customer" }: { canRead: boolean; canReply: boolean; initialKind?: "customer" | "restaurant" }) {
+  const [kind, setKind] = useState<string>(initialKind);
+  return <><StatusTabs label="Complaint source" value={kind} onChange={setKind} tabs={[{ id: "customer", label: "From customers" }, { id: "restaurant", label: "From restaurants" }]} />{kind === "customer" ? <CustomerComplaintsView canRead={canRead} canReply={canReply} /> : <RestaurantRaisedComplaintsView canRead={canRead} canReply={canReply} />}</>;
+}
+
+function CustomerComplaintsView({ canRead, canReply }: { canRead: boolean; canReply: boolean }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [page, setPage] = useState(1);
-  const [active, setActive] = useState<Complaint | null>(null);
+  const [period, setPeriod] = useState<Period | null>(null);
+  const from = period ? periodDate(period.from) : "";
+  const to = period ? periodDate(period.to) : "";
+  const [selected, setSelected] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [message, setMessage] = useState("");
-
-  const count = (status: ComplaintStatus) => complaints.filter((c) => c.status === status).length;
-  const needle = search.trim().toLowerCase();
-  const filtered = complaints.filter((c) =>
-    (filter === "all" || c.status === filter) &&
-    (!needle || [c.id, c.subject, c.customerName].some((v) => v.toLowerCase().includes(needle))));
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const current = Math.min(page, totalPages);
-  const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
-
-  const open = (complaint: Complaint) => { setActive(complaint); setReply(complaint.reply ?? ""); };
-  const close = () => { setActive(null); setReply(""); };
-  const send = () => {
-    if (!active || !reply.trim()) return;
-    replyToComplaint(active.id, reply.trim());
-    setMessage(`Reply sent to ${active.customerName}.`);
-    close();
+  const invalidDates = !!from && !!to && from > to;
+  const baseFilters = { ...(search.trim() && { search: search.trim() }), ...(from && { start_date: from }), ...(to && { end_date: to }) };
+  const skip = !canRead || invalidDates;
+  const list = useGetAdminComplaintsQuery({ ...baseFilters, page, ...(filter !== "all" && { status: filter }) }, { skip });
+  const metrics = useGetAdminComplaintMetricsQuery(baseFilters, { skip });
+  const detail = useGetAdminComplaintQuery(canRead && selected ? selected : skipToken);
+  const [sendReply, replyState] = useReplyToAdminComplaintMutation();
+  const rows = list.currentData?.data ?? [];
+  const pagination = list.currentData?.pagination;
+  const close = () => { if (replyState.isLoading) return; setSelected(null); setReply(""); replyState.reset(); };
+  const send = async () => {
+    if (!selected || !reply.trim() || !canReply) return;
+    try {
+      await sendReply({ number: selected, message: reply.trim() }).unwrap();
+      setReply("");
+      setMessage(`Reply sent for ${selected}.`);
+    } catch { /* The error is shown in the panel. */ }
   };
-
-  const tiles: { label: string; value: number; tone: string }[] = [
-    { label: "Total complaints", value: complaints.length, tone: "neutral" },
-    { label: "Open", value: count("open"), tone: "danger" },
-    { label: "In progress", value: count("in_progress"), tone: "info" },
-    { label: "Resolved", value: count("resolved"), tone: "success" },
+  const counts = metrics.currentData;
+  const tiles = [
+    { label: "Total complaints", value: counts?.total_no_of_complaints, tone: "neutral" },
+    { label: "Pending", value: counts?.pending, tone: "danger" },
+    { label: "Replied", value: counts?.replied, tone: "info" },
+    { label: "Resolved", value: counts?.resolved, tone: "success" },
   ];
 
-  return (
-    <section className="td-page">
-      <SectionSearch value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Search complaints by ID, subject or customer" />
-      <TransientSuccessMessage message={message} />
-
-      <div className="td-stats">
-        {tiles.map((tile) => (
-          <div key={tile.label} className="td-stat td-stat--static">
-            <span className={`td-stat-icon td-dot-icon td-dot-icon--${tile.tone}`}><i /></span>
-            <span className="td-stat-body"><strong>{tile.value}</strong><small>{tile.label}</small></span>
-          </div>
-        ))}
-      </div>
-
-      <div className="td-table-card">
-        <div className="td-table-card-head td-table-card-head--end">
-          <StatusTabs placement="inline" label="Filter complaints by status" value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); }}
-            tabs={[{ id: "all", label: "All", count: complaints.length }, { id: "open", label: "Open", count: count("open") }, { id: "in_progress", label: "In progress", count: count("in_progress") }, { id: "resolved", label: "Resolved", count: count("resolved") }]} />
-        </div>
-        <div className="td-table-scroll">
-          <table className="td-table">
-            <thead><tr><th>Complaint</th><th>Raised by</th><th>Date</th><th className="td-th-right">Action</th></tr></thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr key={c.id}>
-                  <td><div className="td-member"><span><strong>{c.subject}</strong><small>{c.id}</small></span></div></td>
-                  <td><div className="td-member"><InitialsAvatar name={c.customerName} size={28} /><span><strong className="td-normal">{c.customerName}</strong></span></div></td>
-                  <td className="td-muted">{shortDate(c.raisedAt, true)}</td>
-                  <td className="td-th-right"><button type="button" className="td-outline-btn" onClick={() => open(c)}>{c.status === "resolved" ? "View" : "Reply"}</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!rows.length && <div className="api-state">No complaints found.</div>}
-        </div>
-        {rows.length > 0 && <PageFooter page={current} totalPages={totalPages} total={filtered.length} pageSize={PAGE_SIZE} shown={rows.length} noun="complaints" onChange={setPage} />}
-      </div>
-
-      {active && (
-        <SidePanel
-          open
-          onClose={close}
-          title={active.subject}
-          header={(
-            <div className="td-complaint-head">
-              <small>{active.id}</small>
-              <h3>{active.subject}</h3>
-              <p>Raised by <b>{active.customerName}</b> · Customer{active.orderNumber ? ` · Order #${active.orderNumber}` : ""} · {shortDate(active.raisedAt, true)}</p>
-            </div>
-          )}
-          footer={active.status === "resolved"
-            ? <button type="button" className="td-btn" onClick={close}>Close</button>
-            : (<>
-                <button type="button" className="td-btn" onClick={close}>Cancel</button>
-                <button type="button" className="td-btn td-btn--primary" disabled={!reply.trim()} onClick={send}><Icon name="arrow-right" size={14} />Send reply</button>
-              </>)}
-        >
-          <div className="td-complaint-box"><small>Complaint</small><p>{active.description}</p></div>
-          <label className="td-complaint-reply">
-            <span>{active.status === "resolved" ? "Status" : "Your reply"}</span>
-            {active.status === "resolved"
-              ? <p>{complaintStatusLabel[active.status]}{active.reply ? ` — ${active.reply}` : ""}</p>
-              : <textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder={`Write a reply to ${active.customerName}...`} rows={6} />}
-          </label>
-        </SidePanel>
-      )}
-    </section>
-  );
+  return <section className="td-page">
+    <SectionSearch value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Search complaint or order number" />
+    <TransientSuccessMessage message={message} />
+    {!canRead && <div className="api-state" role="alert">You need restaurant read permission to view complaints.</div>}
+    <div className="td-reply-filters">
+      <PeriodFilter period={period} onChange={(value) => { setPeriod(value); setPage(1); }} onClear={() => { setPeriod(null); setPage(1); }} />
+    </div>
+    {invalidDates && <div className="api-state api-state--error" role="alert">The start date must be on or before the end date.</div>}
+    {canRead && !invalidDates && metrics.isError && <div className="api-state api-state--error" role="alert">Unable to load complaint counts. {errorMessage(metrics.error)} <button type="button" onClick={() => void metrics.refetch()}>Retry</button></div>}
+    <div className="td-stats">{tiles.map((tile) => <div key={tile.label} className="td-stat td-stat--static"><span className={`td-stat-icon td-dot-icon td-dot-icon--${tile.tone}`}><i /></span><span className="td-stat-body"><strong>{tile.value ?? "—"}</strong><small>{tile.label}</small></span></div>)}</div>
+    <div className="td-table-card">
+      <div className="td-table-card-head td-table-card-head--end"><StatusTabs placement="inline" label="Filter complaints by status" value={filter} onChange={(value) => { setFilter(value as Filter); setPage(1); }} tabs={[{ id: "all", label: "All", count: counts?.total_no_of_complaints }, { id: "PENDING", label: "Pending", count: counts?.pending }, { id: "REPLIED", label: "Replied", count: counts?.replied }, { id: "RESOLVED", label: "Resolved", count: counts?.resolved }]} /></div>
+      {!skip && list.isError && <div className="api-state api-state--error" role="alert">Unable to load complaints. {errorMessage(list.error)} <button type="button" onClick={() => void list.refetch()}>Retry</button></div>}
+      {!skip && list.isFetching && !list.currentData && <SkeletonTable columns={["Complaint", "Raised by", "Status", "Date", "Action"]} />}
+      {!skip && list.currentData && !list.isError && <><div className="td-table-scroll"><table className="td-table"><thead><tr><th>Complaint</th><th>Raised by</th><th>Status</th><th>Date</th><th className="td-th-right">Action</th></tr></thead><tbody>{rows.map((complaint) => <tr key={complaint.complaint_number}><td><div className="td-contact"><strong>{complaint.complaint_number}</strong><small>{complaint.description}</small></div></td><td><div className="td-member"><InitialsAvatar name={complaint.customer_name} size={28} /><span>{complaint.customer_name || "Customer"}</span></div></td><td>{label[complaint.status] ?? complaint.status}</td><td className="td-muted">{dateOf(complaint.created_at)}</td><td className="td-th-right"><button type="button" className="td-outline-btn" onClick={() => { setSelected(complaint.complaint_number); setMessage(""); }}>View</button></td></tr>)}</tbody></table>{!rows.length && <div className="api-state">No complaints found.</div>}</div>{pagination && pagination.total_records > 0 && <PageFooter page={pagination.page} totalPages={pagination.total_pages} total={pagination.total_records} pageSize={pagination.limit} shown={rows.length} noun="complaints" onChange={setPage} disabled={list.isFetching} />}</>}
+    </div>
+    {selected && <SidePanel open onClose={close} closeDisabled={replyState.isLoading} className="td-complaint-panel" title={selected} description="Complaint details and conversations" footer={<button type="button" className="td-btn" disabled={replyState.isLoading} onClick={close}>Close</button>}>
+      {detail.isFetching && !detail.currentData && <div className="api-state">Loading complaint?</div>}
+      {detail.isError && <div className="api-state api-state--error" role="alert">Unable to load complaint. {errorMessage(detail.error)} <button type="button" onClick={() => void detail.refetch()}>Retry</button></div>}
+      {detail.currentData && <div className="td-complaint-layout">
+        <section className="td-complaint-summary" aria-label="Complaint details">
+          <div className="td-complaint-summary-top"><div><span className="td-complaint-eyebrow">Complaint category</span><h3>{detail.currentData.category || "Complaint"}</h3></div><span className={`td-complaint-status td-complaint-status--${detail.currentData.status.toLowerCase()}`}>{label[detail.currentData.status] ?? detail.currentData.status}</span></div>
+          <div className="td-complaint-meta"><span>{detail.currentData.customer_name || "Customer"}</span>{detail.currentData.order_number && <span>{detail.currentData.order_number}</span>}<span>{dateOf(detail.currentData.created_at)}</span></div>
+          <div className="td-complaint-original"><span className="td-complaint-eyebrow">Customer complaint</span><p>{detail.currentData.description}</p></div>
+        </section>
+        <RestaurantComplaintConversation key={selected} number={selected} status={detail.currentData.status} canReply={canReply} />
+        <section className="td-complaint-section" aria-labelledby="customer-conversation-heading">
+          <div className="td-complaint-section-heading"><div><h4 id="customer-conversation-heading">Customer conversation</h4><p>Messages between you and the customer</p></div></div>
+          <div className="td-complaint-messages">{(detail.currentData.messages ?? []).map((entry) => <div className="td-complaint-box" key={entry.id}><small>{entry.sender_type} ? {dateOf(entry.created_at)}</small><p>{entry.message}</p></div>)}{!detail.currentData.messages?.length && <p className="td-complaint-empty">No messages yet.</p>}</div>
+          {detail.currentData.status === "RESOLVED" ? <p className="td-complaint-note">This complaint is resolved and cannot receive replies.</p> : canReply ? <div className="td-complaint-compose"><label className="td-complaint-reply"><span>Reply to customer</span><textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={3} placeholder="Write your reply to the customer?" disabled={replyState.isLoading} /></label><div className="td-complaint-actions"><button type="button" className="td-btn td-btn--primary" disabled={!reply.trim() || replyState.isLoading} onClick={() => void send()}>{replyState.isLoading ? "Sending?" : "Send reply"}</button></div></div> : <p className="td-complaint-note">You need restaurant update permission to reply.</p>}
+          {replyState.isError && <div className="api-state api-state--error" role="alert">Unable to send reply. {errorMessage(replyState.error)}</div>}
+        </section>
+      </div>}
+    </SidePanel>}
+  </section>;
 }

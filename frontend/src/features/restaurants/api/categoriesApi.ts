@@ -38,6 +38,15 @@ export const categoriesApi = baseApi.injectEndpoints({
       invalidatesTags: [{ type: "AdminCategory", id: "LIST" }],
     }),
 
+    addAdminSubcategories: builder.mutation<void, { categoryId: string; subcategories: string[] }>({
+      query: ({ categoryId, subcategories }) => ({
+        url: `/admin/categories/${encodeURIComponent(categoryId)}/subcategories`,
+        method: "POST",
+        body: { subcategories },
+      }),
+      invalidatesTags: [{ type: "AdminCategory", id: "LIST" }],
+    }),
+
     /** PATCH /admin/categories/{id}: JSON { category_name } (max 150 characters). */
     updateAdminCategory: builder.mutation<AdminCategory, { categoryId: string; categoryName: string }>({
       query: ({ categoryId, categoryName }) => ({
@@ -65,6 +74,7 @@ export const categoriesApi = baseApi.injectEndpoints({
 export const {
   useGetAdminCategoriesQuery,
   useCreateAdminCategoryMutation,
+  useAddAdminSubcategoriesMutation,
   useUpdateAdminCategoryMutation,
   useUpdateAdminCategoryImageMutation,
 } = categoriesApi;

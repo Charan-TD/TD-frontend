@@ -16,6 +16,9 @@ export type Order = {
   packaging_fee?: number | string | null;
   delivery_fee?: number | string | null;
   customer_note?: string | null;
+  /** Customer feedback for this order, when provided by the server. */
+  rating?: number | string | null;
+  review?: string | null;
   discount?: number | string | null;
   delivery_train_stop_id?: string | null;
   created_at?: string | null;
@@ -28,6 +31,8 @@ export type Order = {
   boarding_station_id?: string | null;
   /** Station names may be returned by deployments that join the station record. */
   station_name?: string | null;
+  station?: { name?: string | null; code?: string | null } | null;
+  rider?: { id?: string | null; name?: string | null; phone?: string | null } | null;
   boarding_station_name?: string | null;
   /** Present on some server versions: the station the food is delivered at. */
   delivery_station_id?: string | null;
@@ -42,6 +47,7 @@ export type Order = {
   /** Ordered items, when the server sends them as a list. */
   items?: { name?: string | null; item_name?: string | null; quantity?: number | null; qty?: number | null }[] | null;
   /** Customer details, when the server joins the customer record. */
+  customer?: { name?: string | null; phone?: string | null; pnr?: string | null } | null;
   customer_name?: string | null;
   customer_phone?: string | null;
   customer_mobile?: string | null;
@@ -54,6 +60,16 @@ export type Order = {
 /** Newer servers may omit `id`; fall back to the order number (or position) so every order has a unique key. */
 const withId = (order: Order, index: number): Order => (order.id ? order : { ...order, id: order.order_number ?? `order-${index}` });
 
+/** The details endpoint looks up the public order number. */
+export const orderDetailsId = (order: Order | null): string => order?.order_number?.trim() ?? "";
+
+export function riderType(id: string | null | undefined): string | null {
+  const prefix = id?.trim().toUpperCase() ?? "";
+  if (prefix.startsWith("RID")) return "Restaurant rider";
+  if (prefix.startsWith("DP")) return "Train Dabba rider";
+  return null;
+}
+
 type OrderList = {
   orders: Order[];
   /** Newer servers send a plain total; older ones a pagination object. */
@@ -64,6 +80,11 @@ type OrderList = {
 export const ordersApi = baseApi.injectEndpoints({
   overrideExisting: true,
   endpoints: (builder) => ({
+    getOrder: builder.query<Order, string>({
+      query: (id) => `/orders/${encodeURIComponent(id)}`,
+      transformResponse: (response: { data: Order }) => response.data,
+      providesTags: (_result, _error, id) => [{ type: "Order", id }],
+    }),
     getOrders: builder.query<Order[], { page?: number; limit?: number; status?: string } | void>({
       query: (arg) => ({
         url: "/orders",
@@ -132,4 +153,4 @@ export const ordersApi = baseApi.injectEndpoints({
   }),
 });
 
-export const { useGetOrdersQuery, useGetOrdersPageQuery, useGetOrdersTotalQuery, useGetAllOrdersQuery, useUpdateOrderStatusMutation } = ordersApi;
+export const { useGetOrderQuery, useGetOrdersQuery, useGetOrdersPageQuery, useGetOrdersTotalQuery, useGetAllOrdersQuery, useUpdateOrderStatusMutation } = ordersApi;

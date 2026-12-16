@@ -11,7 +11,7 @@ export type ReviewReply = {
   rating: number | null;
   review: string;
   replyText: string;
-  status: ReplyStatus;
+  status: ReplyStatus | "UNKNOWN";
   attemptNumber: number;
   submittedAt: string | null;
   rejectionReason: string | null;
@@ -45,10 +45,6 @@ export type ReviewReplyQuery = {
   endDate?: string;
 };
 
-export type RestaurantRating = { restaurantId: string; restaurantName: string; rating: number | null; totalRatings: number };
-export type MenuItemRating = { menuItemId: string; restaurantId: string; restaurantName: string; menuItemName: string; rating: number | null; totalRatings: number };
-export type Ratings = { restaurants: RestaurantRating[]; menuItems: MenuItemRating[] };
-
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
 const num = (value: unknown): number | null => {
   const parsed = typeof value === "string" && value.trim() ? Number(value) : value;
@@ -67,7 +63,7 @@ function normalizeReply(row: Record<string, unknown>): ReviewReply {
     rating: num(row.rating),
     review: text(row.review) ?? "",
     replyText: text(row.reply_text) ?? "",
-    status: REPLY_STATUSES.includes(status) ? status : "PENDING_APPROVAL",
+    status: REPLY_STATUSES.includes(status) ? status : "UNKNOWN",
     attemptNumber: num(row.attempt_number) ?? 1,
     submittedAt: text(row.submitted_at),
     rejectionReason: text(row.rejection_reason),
@@ -138,27 +134,6 @@ export const reviewRepliesApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_result, error, { id }) => staleAfter(error, id),
     }),
-    /** GET /admin/ratings: stored average rating and review count per restaurant and per menu item. */
-    getAdminRatings: builder.query<Ratings, void>({
-      query: () => "/admin/ratings",
-      transformResponse: (response: { data?: { restaurants?: unknown; menu_items?: unknown } }) => ({
-        restaurants: rowsOf(response.data?.restaurants).map((row) => ({
-          restaurantId: String(row.restaurant_id ?? ""),
-          restaurantName: text(row.restaurant_name) ?? "Unnamed restaurant",
-          rating: num(row.rating),
-          totalRatings: num(row.total_ratings) ?? 0,
-        })),
-        menuItems: rowsOf(response.data?.menu_items).map((row) => ({
-          menuItemId: String(row.menu_item_id ?? ""),
-          restaurantId: String(row.restaurant_id ?? ""),
-          restaurantName: text(row.restaurant_name) ?? "Unnamed restaurant",
-          menuItemName: text(row.menu_item_name) ?? "Unnamed item",
-          rating: num(row.rating),
-          totalRatings: num(row.total_ratings) ?? 0,
-        })),
-      }),
-      providesTags: [{ type: "Rating", id: "LIST" }],
-    }),
   }),
 });
 
@@ -167,5 +142,4 @@ export const {
   useGetReviewReplyQuery,
   useApproveReviewReplyMutation,
   useRejectReviewReplyMutation,
-  useGetAdminRatingsQuery,
 } = reviewRepliesApi;

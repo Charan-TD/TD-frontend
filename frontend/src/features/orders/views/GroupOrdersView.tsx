@@ -5,6 +5,7 @@ import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
 
 import { Icon } from "../../admin/components/Icon";
+import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
 import { InitialsAvatar } from "../../admin/components/InitialsAvatar";
 import { PageFooter } from "../../admin/components/PageFooter";
 import { RequiredFieldMark } from "../../admin/components/RequiredFieldMark";
@@ -15,9 +16,11 @@ import { StatusTabs } from "../../admin/components/StatusTabs";
 import { TransientSuccessMessage } from "../../admin/components/TransientSuccessMessage";
 import { UserAvatar } from "../../admin/components/UserAvatar";
 import { errorMessage } from "../../admin/views/approvalShared";
+import { formatStatusLabel } from "../../admin/models/formatStatusLabel";
 import { useGetRestaurantMenuItemsQuery, type MenuItem } from "../../restaurants/api/menuItemsApi";
 import { useGetAllStationsQuery } from "../../stations/api/stationsApi";
-import { GROUP_ORDER_STATUSES, useAssignGroupOrderRestaurantMutation, useGetAdminGroupOrdersQuery, useGetGroupOrderRestaurantsQuery, useUpdateGroupOrderStatusMutation, type GroupOrder, type GroupOrderRestaurant, type GroupOrderStatus } from "../api/groupOrdersApi";
+import { GROUP_ORDER_STATUSES, groupOrderTab, useAssignGroupOrderRestaurantMutation, useGetAdminGroupOrdersQuery, useGetGroupOrderRestaurantsQuery, useUpdateGroupOrderStatusMutation, type GroupOrder, type GroupOrderRestaurant, type GroupOrderStatus } from "../api/groupOrdersApi";
+import { riderType } from "../api/ordersApi";
 
 const PAGE_SIZE = 10;
 const dash = (value: string | null | undefined) => (value && value.trim() ? value : "—");
@@ -36,12 +39,15 @@ const longDate = (value: string | null) => {
 
 /** The label and dot colour for a group order. */
 function statusOf(order: GroupOrder): { label: string; tone: string } {
-  const status = order.status.toUpperCase();
-  if (status === "CANCELLED") return { label: "Cancelled", tone: "bad" };
-  if (status === "COMPLETED") return { label: "Completed", tone: "ok" };
-  if (status === "CONFIRMED") return { label: "Confirmed", tone: "purple" };
-  if (status === "CONTACTED") return { label: "Contacted", tone: "info" };
-  return order.restaurantId ? { label: "Assigned", tone: "info" } : { label: "Pending", tone: "warn" };
+  const status = order.status.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (status === "CANCELLED" || status === "UNDELIVERED" || status === "FAILED") return { label: formatStatusLabel(status), tone: "bad" };
+  if (status === "COMPLETED" || status === "DELIVERED") return { label: status === "DELIVERED" ? "Delivered" : "Completed", tone: "ok" };
+  if (status === "READY") return { label: "Ready", tone: "purple" };
+  if (status === "PREPARING") return { label: "Preparing", tone: "warn" };
+  if (status === "OUT_FOR_DELIVERY") return { label: "Out for delivery", tone: "orange" };
+  if (status === "CONFIRMED" || status === "CONTACTED" || status === "PLACED" || status === "ASSIGNED") return { label: formatStatusLabel(status), tone: "info" };
+  if (status === "PENDING") return { label: "Pending", tone: "warn" };
+  return { label: status ? formatStatusLabel(status) : "Unavailable", tone: "muted" };
 }
 
 function Status({ order }: { order: GroupOrder }) {
@@ -100,18 +106,19 @@ export function GroupOrdersView({ canAssign }: { canAssign: boolean }) {
 
   const data = orders.currentData ?? [];
   const isAssigned = (order: GroupOrder) => Boolean(order.restaurantId);
-  const requests = data.filter((order) => !isAssigned(order));
+  const requests = data.filter((order) => groupOrderTab(order) === "requests");
   const time = (order: GroupOrder) => { const value = order.createdAt ? Date.parse(order.createdAt) : NaN; return Number.isNaN(value) ? 0 : value; };
-  const assigned = data.filter(isAssigned).sort((a, b) => time(b) - time(a));
+  const assigned = data.filter((order) => groupOrderTab(order) === "assigned").sort((a, b) => time(b) - time(a));
+  const delivered = data.filter((order) => groupOrderTab(order) === "delivered").sort((a, b) => time(b) - time(a));
   const term = search.trim().toLowerCase();
-  const records = (tab === "assigned" ? assigned : requests).filter((order) =>
-    [order.requestNumber, order.contactName, order.mobile, order.email, order.details, order.status, order.restaurantName, order.restaurantId, order.groupSize].some((value) => String(value ?? "").toLowerCase().includes(term)));
+  const records = (tab === "delivered" ? delivered : tab === "assigned" ? assigned : requests).filter((order) =>
+    [order.requestNumber, order.contactName, order.mobile, order.email, order.details, order.status, order.restaurantName, order.restaurantId, order.groupSize, order.riderName, order.riderId, order.riderPhone].some((value) => String(value ?? "").toLowerCase().includes(term)));
   const totalPages = Math.max(1, Math.ceil(records.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const rows = records.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const restaurantName = (order: GroupOrder) => order.restaurantName ?? restaurants.data?.find((r) => r.id === order.restaurantId)?.name ?? order.restaurantId;
-  const closed = (order: GroupOrder) => ["CANCELLED", "COMPLETED"].includes(order.status.toUpperCase());
+  const closed = (order: GroupOrder) => ["CANCELLED", "COMPLETED", "DELIVERED"].includes(order.status.toUpperCase());
 
   const close = () => { if (submitting.current) return; setSelected(null); setAssigning(false); setRestaurant(null); setQuantities({}); setMenuSearch(""); setAssignmentError(""); };
   const open = (order: GroupOrder, assign: boolean) => { setSelected(order); setAssigning(assign); setRestaurant(null); setQuantities({}); setMenuSearch(""); setAssignmentError(""); };
@@ -136,7 +143,7 @@ export function GroupOrdersView({ canAssign }: { canAssign: boolean }) {
     catch { setMessage("Restaurant assignment was saved, but the order list could not refresh. Refresh the list to see the updated assignment."); }
   };
 
-  const isAssignedTab = tab === "assigned";
+  const isAssignedTab = tab !== "requests";
   const stations = stationsQuery.data ?? [];
 
   return (
@@ -158,10 +165,10 @@ export function GroupOrdersView({ canAssign }: { canAssign: boolean }) {
       <div className="td-table-card">
         <div className="td-table-card-head td-table-card-head--end">
           <StatusTabs placement="inline" label="Group order sections" value={tab} onChange={(value) => { setTab(value); setPage(1); }}
-            tabs={[{ id: "requests", label: "New requests", count: requests.length }, { id: "assigned", label: "Assigned", count: assigned.length }]} />
+            tabs={[{ id: "requests", label: "New requests", count: requests.length }, { id: "assigned", label: "Assigned", count: assigned.length }, { id: "delivered", label: "Delivered", count: delivered.length }]} />
         </div>
 
-        {orders.isLoading && <SkeletonTable columns={isAssignedTab ? ["Customer", "Group size", "Delivery", "Restaurant", "Status"] : ["Customer", "Mobile", "Group size", "Order details", "Delivery", "Status", "Actions"]} />}
+        {orders.isLoading && <SkeletonTable columns={isAssignedTab ? ["Customer", "Group size", "Delivery", "Restaurant", "Status", "Actions"] : ["Customer", "Mobile", "Group size", "Order details", "Delivery", "Status", "Actions"]} />}
 
         {!orders.isLoading && !orders.isError && (
           <>
@@ -195,7 +202,7 @@ export function GroupOrdersView({ canAssign }: { canAssign: boolean }) {
                       {!isAssignedTab && <td className="td-muted">{mobileOf(order.mobile)}</td>}
                       <td><strong>{order.groupSize == null ? "—" : order.groupSize.toLocaleString("en-IN")}</strong></td>
                       {!isAssignedTab && <td className="td-muted td-gord-details" title={order.details}>{order.details}</td>}
-                      <td><div className="td-contact"><span>—</span><small>{shortDate(order.createdAt)}</small></div></td>
+                      <td><div className="td-contact"><span>{order.riderName || (order.riderId ? "Rider" : "Not assigned")}</span><small>{[order.riderId, riderType(order.riderId)].filter(Boolean).join(" · ") || shortDate(order.createdAt)}</small></div></td>
                       {isAssignedTab && <td><div className="td-contact"><span>{dash(restaurantName(order))}</span><small>{order.restaurantName ? order.restaurantId : ""}</small></div></td>}
                       <td><Status order={order} /></td>
                       <td className="td-th-right">
@@ -212,7 +219,7 @@ export function GroupOrdersView({ canAssign }: { canAssign: boolean }) {
                   ))}
                 </tbody>
               </table>
-              {!rows.length && <div className="api-state">{search ? "No group orders match your search." : isAssignedTab ? "No restaurants have been assigned to group orders yet." : "No unassigned group order requests."}</div>}
+              {!rows.length && <div className="api-state">{search ? "No group orders match your search." : tab === "delivered" ? "No delivered group orders yet." : isAssignedTab ? "No assigned group orders yet." : "No unassigned group order requests."}</div>}
             </div>
             {records.length > 0 && <PageFooter page={currentPage} totalPages={totalPages} total={records.length} pageSize={PAGE_SIZE} shown={rows.length} noun={isAssignedTab ? "group orders" : "requests"} onChange={setPage} />}
           </>
@@ -290,21 +297,23 @@ const STEPS = ["Request received", "Restaurant assigned", "Food ready", "Out for
 function DetailsPanel({ order, restaurantName, onClose, canUpdateStatus, onChangeStatus }: { order: GroupOrder; restaurantName: string | null; onClose: () => void; canUpdateStatus: boolean; onChangeStatus: (status: GroupOrderStatus) => Promise<string | null> }) {
   const { label, tone } = statusOf(order);
   const current = order.status.toUpperCase() as GroupOrderStatus;
-  const [next, setNext] = useState<GroupOrderStatus>(GROUP_ORDER_STATUSES.includes(current) ? current : "PENDING");
+  const [next, setNext] = useState<string>(current);
   const [saving, setSaving] = useState(false);
+  const [confirmStatus, setConfirmStatus] = useState(false);
   const [error, setError] = useState("");
   const save = async () => {
     setSaving(true);
     setError("");
-    const failure = await onChangeStatus(next);
+    const failure = await onChangeStatus(next as GroupOrderStatus);
     setSaving(false);
     if (failure) setError(failure);
+    else setConfirmStatus(false);
   };
   const status = order.status.toUpperCase();
-  const done = status === "COMPLETED" ? 5 : order.restaurantId ? 2 : 1;
+  const done = status === "COMPLETED" || status === "DELIVERED" ? 5 : order.restaurantId ? 2 : 1;
   const when = [longDate(order.createdAt), "", "", "", ""];
   return (
-    <SidePanel open onClose={onClose} title={order.requestNumber ?? "Group order"}
+    <><SidePanel open onClose={onClose} title={order.requestNumber ?? "Group order"}
       header={(
         <div className="td-ord-head">
           <p className="td-gord-meta">{dash(order.requestNumber)} <span className={`td-ord-status td-ord-status--${tone}`}>{label}</span></p>
@@ -317,12 +326,13 @@ function DetailsPanel({ order, restaurantName, onClose, canUpdateStatus, onChang
           <h4>Status</h4>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <label className="td-select">
-              <select aria-label="Group order status" value={next} disabled={saving || !canUpdateStatus} onChange={(event) => setNext(event.target.value as GroupOrderStatus)}>
+              <select aria-label="Group order status" value={next} disabled={saving || !canUpdateStatus} onChange={(event) => setNext(event.target.value)}>
+                {!GROUP_ORDER_STATUSES.includes(current) && <option value={current} disabled>{label}</option>}
                 {GROUP_ORDER_STATUSES.map((value) => <option key={value} value={value}>{value.charAt(0)}{value.slice(1).toLowerCase()}</option>)}
               </select>
             </label>
-            <button type="button" className="td-btn td-btn--primary td-btn--small" disabled={saving || !canUpdateStatus || next === current}
-              data-tooltip={!canUpdateStatus ? "You do not have permission to update orders" : undefined} onClick={() => void save()}>{saving ? "Saving..." : "Update status"}</button>
+            <button type="button" className="td-btn td-btn--primary td-btn--small" disabled={saving || !canUpdateStatus || next === current || !GROUP_ORDER_STATUSES.includes(next as GroupOrderStatus)}
+              data-tooltip={!canUpdateStatus ? "You do not have permission to update orders" : undefined} onClick={() => { setError(""); setConfirmStatus(true); }}>{saving ? "Saving..." : "Update status"}</button>
           </div>
           {error && <div className="api-state api-state--error" role="alert">{error}</div>}
         </section>
@@ -346,6 +356,10 @@ function DetailsPanel({ order, restaurantName, onClose, canUpdateStatus, onChang
         <section>
           <h4>Delivery</h4>
           <dl>
+            <Row label="Rider">{dash(order.riderName)}</Row>
+            <Row label="Rider ID">{dash(order.riderId)}</Row>
+            {riderType(order.riderId) && <Row label="Rider type">{riderType(order.riderId)}</Row>}
+            <Row label="Rider phone">{dash(order.riderPhone)}</Row>
             <Row label="Station">—</Row>
             <Row label="Train">—</Row>
             <Row label="Coach">—</Row>
@@ -370,6 +384,6 @@ function DetailsPanel({ order, restaurantName, onClose, canUpdateStatus, onChang
           </ol>
         </section>
       </div>
-    </SidePanel>
+    </SidePanel><ConfirmDialog open={confirmStatus} title="Update group order status?" message={<>Change <strong>{order.requestNumber}</strong> from {label} to {next.toLowerCase()}?{error && <p role="alert">{error}</p>}</>} confirmLabel="Update status" busy={saving} busyLabel="Saving…" onCancel={() => setConfirmStatus(false)} onConfirm={() => void save()} /></>
   );
 }

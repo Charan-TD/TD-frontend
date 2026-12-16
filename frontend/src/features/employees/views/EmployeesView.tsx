@@ -12,6 +12,8 @@ import { SectionActions, SectionSearch } from "../../admin/components/SectionAct
 import { PageFooter } from "../../admin/components/PageFooter";
 import { InitialsAvatar } from "../../admin/components/InitialsAvatar";
 import { StatusSwitch } from "../../admin/components/StatusSwitch";
+import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
+import type { Employee, EmployeeStatus } from "../models/employee";
 import { EmployeeDetailsView } from "./EmployeeDetailsView";
 
 import {
@@ -59,6 +61,7 @@ export function EmployeesView({
   const canAddEmployee = can(permissions, "employees", "insert");
   const canCreatePermission = can(permissions, "permissions", "insert");
   const canChangeStatus = can(permissions, "employees", "update");
+  const [statusChange, setStatusChange] = useState<{ employee: Employee; status: EmployeeStatus } | null>(null);
 
   const [
     showCreate,
@@ -223,14 +226,14 @@ export function EmployeesView({
             tabs={[{ id: "all", label: "All", count: vm.employeeCounts.all }, { id: "active", label: "Active", count: vm.employeeCounts.active }, { id: "inactive", label: "Inactive", count: vm.employeeCounts.inactive }]} />
         </div>
 
-        {vm.isLoading && <SkeletonTable columns={["Member", "Employee ID", "Email", "Role", "Status"]} />}
+        {vm.isLoading && <SkeletonTable columns={["Employee ID", "Member", "Email", "Role", "Status"]} />}
         {vm.isError && !vm.isLoading && <div className="api-state api-state--error">Unable to load staff records.</div>}
 
         {!vm.isLoading && !vm.isError && (
           <div className="td-table-scroll">
             <table className="td-table">
               <thead>
-                <tr><th>Member</th><th>Employee ID</th><th>Email</th><th>Role</th><th>Status</th></tr>
+                <tr><th>Employee ID</th><th>Member</th><th>Email</th><th>Role</th><th>Status</th></tr>
               </thead>
               <tbody>
                 {vm.employees.map((employee) => (
@@ -247,8 +250,8 @@ export function EmployeesView({
                       }
                     }}
                   >
-                    <td><div className="td-member"><InitialsAvatar name={employee.name} imageUrl={employee.profileImgUrl} /><strong>{employee.name}</strong></div></td>
                     <td className="td-muted">{employee.empId}</td>
+                    <td><div className="td-member"><InitialsAvatar name={employee.name} imageUrl={employee.profileImgUrl} /><strong>{employee.name}</strong></div></td>
                     <td className="td-muted">{employee.email}</td>
                     <td>
                       {employee.roles.length ? (
@@ -266,7 +269,7 @@ export function EmployeesView({
                         disabled={!canChangeStatus || vm.isUpdatingStatus}
                         tooltip={!canChangeStatus ? noAccess("activate or deactivate employees") : vm.isUpdatingStatus ? "Please wait, another status change is being saved" : undefined}
                         tooltipKind={canChangeStatus ? undefined : "access"}
-                        onChange={(on) => vm.updateStatus(employee.id, on ? "Active" : "Inactive")}
+                        onChange={(on) => setStatusChange({ employee, status: on ? "Active" : "Inactive" })}
                       />
                     </td>
                   </tr>
@@ -288,6 +291,8 @@ export function EmployeesView({
         <EmployeeDetailsView key={detailsId} employeeId={detailsId} permissions={permissions} onBack={onCloseDetails} onAssignRole={onAssignRole ?? onCloseDetails} />
       )}
 
+      <ConfirmDialog open={!!statusChange} tone={statusChange?.status === "Inactive" ? "danger" : "default"} title={`${statusChange?.status === "Active" ? "Activate" : "Deactivate"} employee?`} message={<>Change <strong>{statusChange?.employee.name}</strong> to {statusChange?.status.toLowerCase()}?</>} confirmLabel={statusChange?.status === "Active" ? "Activate" : "Deactivate"} busy={vm.isUpdatingStatus} busyLabel="Saving…" onCancel={() => setStatusChange(null)} onConfirm={() => { if (statusChange) void vm.updateStatus(statusChange.employee.id, statusChange.status).then(() => setStatusChange(null)); }} />
+
       {/* ================================
           CREATE EMPLOYEE MODAL
       ================================= */}
@@ -296,6 +301,7 @@ export function EmployeesView({
         open={showCreate}
         onClose={() => { resetForm(); setShowCreate(false); }}
         title="Add employee"
+        className="td-employee-create-panel"
         description="Create an account and assign a role."
         closeDisabled={isCreating}
         footer={(

@@ -8,6 +8,7 @@ import { disabledReason, noAccess } from "../../admin/models/disabledReason";
 import { PermissionMatrixEditor } from "../components/PermissionMatrixEditor";
 import type { Employee, PermissionMatrix } from "../models/employee";
 import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
+import { ApprovalDialog } from "../../admin/components/ApprovalDialog";
 import { TransientSuccessMessage } from "../../admin/components/TransientSuccessMessage";
 import { RequiredFieldMark } from "../../admin/components/RequiredFieldMark";
 import { InitialsAvatar } from "../../admin/components/InitialsAvatar";
@@ -49,6 +50,13 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
   const [localError, setLocalError] = useState("");
   const [localMessage, setLocalMessage] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [removeMember, setRemoveMember] = useState<Employee | null>(null);
+  const [removeError, setRemoveError] = useState("");
+  const [removing, setRemoving] = useState(false);
+  const [assignMember, setAssignMember] = useState<Employee | null>(null);
+  const [assignError, setAssignError] = useState("");
+  const [assigning, setAssigning] = useState(false);
+  const [confirmedMembers, setConfirmedMembers] = useState<Employee[]>([]);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   // Load the chosen role into the form whenever the selection changes.
@@ -60,6 +68,7 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
     setMatrix(activeRole?.matrix ?? {});
     setAddedIds([]);
     setRemovedIds([]);
+    setConfirmedMembers([]);
     setMenuOpen(false);
     setLocalError("");
   }
@@ -73,18 +82,19 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
 
   const membersOf = (roleId: string) => vm.employees.filter((employee) => employee.roles.some((role) => role.id === roleId && role.status === "Active"));
   const currentMembers = activeRole ? membersOf(activeRole.id) : [];
-  const shownMembers: Employee[] = [
+  const shownMembers: Employee[] = [...new Map([
+    ...confirmedMembers.filter((employee) => !removedIds.includes(employee.id)),
     ...currentMembers.filter((employee) => !removedIds.includes(employee.id)),
     ...vm.employees.filter((employee) => addedIds.includes(employee.id)),
-  ];
+  ].map((employee) => [employee.id, employee])).values()];
   const shownIds = new Set(shownMembers.map((employee) => employee.id));
-  const candidates = vm.employees.filter((employee) => !shownIds.has(employee.id));
+  const candidates = vm.employees.filter((employee) => !shownIds.has(employee.id) && !removedIds.includes(employee.id));
 
   const dirty = creating
     ? Boolean(name.trim() || description.trim() || addedIds.length || Object.keys(matrix).length)
-    : Boolean(activeRole) && (name.trim() !== activeRole!.name || description.trim() !== activeRole!.description || !sameMatrix(matrix, activeRole!.matrix) || addedIds.length > 0 || removedIds.length > 0);
+    : Boolean(activeRole) && (name.trim() !== activeRole!.name || description.trim() !== activeRole!.description || !sameMatrix(matrix, activeRole!.matrix) || addedIds.length > 0);
 
-  const busy = saving || vm.isCreatingRole || vm.isUpdatingRole;
+  const busy = saving || removing || assigning || vm.isCreatingRole || vm.isUpdatingRole;
   const saveBlocked = disabledReason(
     [busy, "Please wait, your changes are being saved"],
     [creating ? !canCreateRole : !canUpdateRole, noAccess(creating ? "create roles" : "change roles")],
@@ -94,10 +104,6 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
   );
 
   const applyMembers = async (roleId: string) => {
-    for (const employeeId of removedIds) {
-      const assignment = vm.employees.find((employee) => employee.id === employeeId)?.roles.find((role) => role.id === roleId && role.status === "Active");
-      if (assignment) await removeAccess({ assignmentId: assignment.assignmentId }).unwrap();
-    }
     for (const employeeId of addedIds) {
       const employee = vm.employees.find((item) => item.id === employeeId);
       await assignOrRestoreRole(employee, employeeId, roleId, (input) => assignAccess(input).unwrap(), (input) => restoreAccess(input).unwrap());
@@ -121,7 +127,6 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
         if (!role) return;
         await applyMembers(activeRole.id);
         setAddedIds([]);
-        setRemovedIds([]);
         setLocalMessage("Role saved successfully.");
       }
     } catch (error) {
@@ -134,6 +139,60 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
   const cancel = () => {
     if (creating) { setCreating(false); return; }
     setFormKey(null); // reloads the form from the saved role
+  };
+
+  const confirmRemoveMember = async () => {
+    if (!removeMember) return;
+    if (addedIds.includes(removeMember.id)) {
+      setAddedIds((ids) => ids.filter((id) => id !== removeMember.id));
+      setRemoveMember(null);
+      return;
+    }
+    const assignment = removeMember.roles.find((role) => role.id === activeRole?.id && role.status === "Active");
+    if (!assignment) { setRemoveError("The role assignment could not be found. Refresh and try again."); return; }
+    setRemoving(true);
+    setRemoveError("");
+    try {
+      await removeAccess({ assignmentId: assignment.assignmentId }).unwrap();
+      setConfirmedMembers((members) => members.filter((employee) => employee.id !== removeMember.id));
+      setRemovedIds((ids) => [...ids, removeMember.id]);
+      setRemoveMember(null);
+      setLocalMessage(`${removeMember.name} was removed from ${activeRole?.name}.`);
+      try {
+        await vm.refetchEmployees().unwrap();
+        setRemovedIds((ids) => ids.filter((id) => id !== removeMember.id));
+      } catch { /* Keep the confirmed removal hidden until the employee list refreshes. */ }
+    } catch (error) {
+      setRemoveError(getErrorMessage(error));
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  const confirmAssignMember = async () => {
+    if (!assignMember) return;
+    if (creating) {
+      setAddedIds((ids) => [...ids, assignMember.id]);
+      setAssignMember(null);
+      return;
+    }
+    if (!activeRole) return;
+    setAssigning(true);
+    setAssignError("");
+    try {
+      await assignOrRestoreRole(assignMember, assignMember.id, activeRole.id, (input) => assignAccess(input).unwrap(), (input) => restoreAccess(input).unwrap());
+      setConfirmedMembers((members) => [...members, assignMember]);
+      setAssignMember(null);
+      setLocalMessage(`${assignMember.name} was assigned to ${activeRole.name}.`);
+      try {
+        await vm.refetchEmployees().unwrap();
+        setConfirmedMembers((members) => members.filter((employee) => employee.id !== assignMember.id));
+      } catch { /* Retain the confirmed assignment until the employee list refreshes. */ }
+    } catch (error) {
+      setAssignError(getErrorMessage(error));
+    } finally {
+      setAssigning(false);
+    }
   };
 
   const memberCount = (roleId: string) => membersOf(roleId).length;
@@ -150,7 +209,7 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
 
   return (
     <section className="td-roles">
-      <aside className="td-card td-roles-list">
+      <aside className="td-card td-roles-list td-roles-picker">
         <header><h3>Roles</h3><p>{vm.roles.length} {vm.roles.length === 1 ? "role" : "roles"}{creating ? "" : " · pick one to edit its access"}</p></header>
         <ul>
           {vm.roles.map((role) => {
@@ -209,9 +268,9 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
                         <li key={employee.id}>
                           <button type="button" role="option" aria-selected="false" onClick={() => {
                             setMenuOpen(false);
-                            if (removedIds.includes(employee.id)) setRemovedIds((ids) => ids.filter((id) => id !== employee.id));
-                            else setAddedIds((ids) => [...ids, employee.id]);
-                          }}><InitialsAvatar name={employee.name} imageUrl={employee.profileImgUrl} size={22} />{employee.name}</button>
+                            setAssignError("");
+                            setAssignMember(employee);
+                          }}><InitialsAvatar name={employee.name} imageUrl={employee.profileImgUrl} size={28} /><span className="td-addrole-employee-name">{employee.name}</span></button>
                         </li>
                       ))}
                     </ul>
@@ -227,7 +286,7 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
                       <InitialsAvatar name={employee.name} imageUrl={employee.profileImgUrl} size={22} />{employee.name}
                       <button type="button" aria-label={`Remove ${employee.name} from this role`} disabled={!canRemove || busy}
                         data-tooltip={!canRemove ? noAccess("remove roles from employees") : undefined} data-tooltip-kind={canRemove ? undefined : "access"}
-                        onClick={() => { if (addedIds.includes(employee.id)) setAddedIds((ids) => ids.filter((id) => id !== employee.id)); else setRemovedIds((ids) => [...ids, employee.id]); }}><Icon name="close" size={10} stroke={2.6} /></button>
+                        onClick={() => { setRemoveError(""); setRemoveMember(employee); }}><Icon name="close" size={10} stroke={2.6} /></button>
                     </span>
                   ))}
                 </div>
@@ -262,6 +321,30 @@ export function AssignRoleView({ permissions }: { onBack?: () => void; permissio
         )}
       </div>
 
+      <ApprovalDialog
+        open={Boolean(assignMember)}
+        action="approve"
+        title="Assign employee to role?"
+        description={creating ? `${assignMember?.name ?? "This employee"} will be assigned when the new role is created.` : `Assign ${assignMember?.name ?? "this employee"} to ${activeRole?.name ?? "this role"}?`}
+        confirmLabel="Assign"
+        busyLabel="Assigning…"
+        error={assignError}
+        busy={assigning}
+        onCancel={() => { setAssignMember(null); setAssignError(""); }}
+        onConfirm={() => void confirmAssignMember()}
+      />
+      <ConfirmDialog
+        open={Boolean(removeMember)}
+        tone="danger"
+        dangerIcon="cross"
+        title="Remove employee from role?"
+        message={<><p>Remove <strong>{removeMember?.name}</strong> from <strong>{activeRole?.name ?? "this role"}</strong>?</p>{removeError && <p role="alert" className="api-state api-state--error">{removeError}</p>}</>}
+        confirmLabel="Remove employee"
+        busyLabel="Removing…"
+        busy={removing}
+        onCancel={() => { setRemoveMember(null); setRemoveError(""); }}
+        onConfirm={() => void confirmRemoveMember()}
+      />
       <ConfirmDialog
         open={confirmDelete && Boolean(activeRole)}
         tone="danger"

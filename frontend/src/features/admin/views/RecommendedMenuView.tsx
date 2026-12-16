@@ -7,9 +7,10 @@ import { Icon } from "../components/Icon";
 import { PageFooter } from "../components/PageFooter";
 import { SectionActions, SectionSearch } from "../components/SectionActions";
 import { SidePanel } from "../components/SidePanel";
+import { Skeleton, SkeletonTable } from "../components/Skeleton";
 import { StatusTabs } from "../components/StatusTabs";
 import { TransientSuccessMessage } from "../components/TransientSuccessMessage";
-import { useCreateAdminCategoryMutation, useGetAdminCategoriesQuery } from "../../restaurants/api/categoriesApi";
+import { useAddAdminSubcategoriesMutation, useCreateAdminCategoryMutation, useGetAdminCategoriesQuery } from "../../restaurants/api/categoriesApi";
 import {
   useCreateRecommendedItemMutation, useDeleteRecommendedItemsMutation, useGetRecommendedMenuQuery, useUpdateRecommendedItemMutation,
 } from "../../restaurants/api/recommendedMenuApi";
@@ -20,6 +21,16 @@ import { errorMessage } from "./approvalShared";
 const PAGE_SIZE = 8;
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 type TypeFilter = "all" | FoodType;
+
+function itemSaveError(error: unknown): string {
+  if (error && typeof error === "object" && "status" in error) {
+    const response = error as { status: number | string; data?: unknown; error?: string };
+    if (response.status === "FETCH_ERROR") return `Unable to reach the server. ${response.error ?? "Check your connection and try again."}`;
+    if (response.status === "PARSING_ERROR") return `The server returned an unreadable response. ${response.error ?? ""}`.trim();
+    if (typeof response.data === "string" && response.data.trim()) return `${response.status} — ${response.data}`;
+  }
+  return errorMessage(error);
+}
 
 function CategoryGlyph({ category }: { category: MenuCategory }) {
   if (category.iconUrl) return <img src={category.iconUrl} alt="" />;
@@ -56,7 +67,7 @@ export function RecommendedMenuView({ canAddCategory = true }: { canAddCategory?
   const categories: MenuCategory[] = apiCategories.map((c) => ({ id: c.category_id, name: c.category_name, iconUrl: c.cat_img_url ?? undefined }));
   // An item belongs to the admin category with the same name (or the same ID).
   const items: MenuItem[] = (itemsQuery.data ?? []).map((item) => ({
-    id: item.id, name: item.name, foodType: item.foodType, imageUrl: item.imageUrl, prepTime: item.prepTime,
+    id: item.id, name: item.name, foodType: item.foodType, imageUrl: item.imageUrl, prepTime: item.prepTime, restaurants: item.restaurants,
     categoryId: categories.find((c) => c.name.trim().toLowerCase() === item.categoryName.trim().toLowerCase() || c.id === item.categoryId)?.id ?? item.categoryId,
   }));
   const [deleteError, setDeleteError] = useState("");
@@ -105,7 +116,7 @@ export function RecommendedMenuView({ canAddCategory = true }: { canAddCategory?
       <SectionActions>
         <button type="button" className="td-btn td-btn--small" onClick={() => setCategoryPanel(true)} disabled={!canAddCategory}
           data-tooltip={canAddCategory ? undefined : noAccess("add categories")} data-tooltip-kind="access"><Icon name="plus" size={14} />Add category</button>
-        <button type="button" className="td-btn td-btn--small td-btn--primary" onClick={() => setItemPanel({})}><Icon name="plus" size={14} />Add item</button>
+        <button type="button" className="td-btn td-btn--small td-btn--primary" onClick={() => setItemPanel({})} disabled={!canAddCategory} data-tooltip={canAddCategory ? undefined : noAccess("add recommended items")} data-tooltip-kind="access"><Icon name="plus" size={14} />Add item</button>
       </SectionActions>
       <TransientSuccessMessage message={message} />
       {deleteError && <div className="api-state api-state--error" role="alert">Some items could not be deleted. {deleteError}</div>}
@@ -114,12 +125,13 @@ export function RecommendedMenuView({ canAddCategory = true }: { canAddCategory?
       <h2 className="td-menu-title">Recommended menu</h2>
 
       {categoriesError && <div className="api-state api-state--error" role="alert">Unable to load categories. Check the API connection.</div>}
-      {categoriesLoading && !categoriesError && <div className="api-state">Loading categories…</div>}
+      
       <div className="td-category-row" role="tablist" aria-label="Categories">
         <button type="button" role="tab" aria-selected={categoryId === "all"} className={`td-category${categoryId === "all" ? " is-active" : ""}`} onClick={() => { setCategoryId("all"); setPage(1); }}>
           <span className="td-category-icon td-category-icon--all"><Icon name="dashboard" size={15} /></span>
           <b>All</b><small>{items.length} items</small>
         </button>
+        {categoriesLoading && !categoriesError && Array.from({ length: 3 }, (_, index) => <div className="td-category" key={index} aria-hidden="true"><Skeleton width={32} height={32} /><Skeleton width={70} /><Skeleton width={48} height={10} /></div>)}
         {categories.map((category) => (
           <button key={category.id} type="button" role="tab" aria-selected={categoryId === category.id} className={`td-category${categoryId === category.id ? " is-active" : ""}`} onClick={() => { setCategoryId(category.id); setPage(1); }}>
             <span className="td-category-icon"><CategoryGlyph category={category} /></span>
@@ -143,7 +155,7 @@ export function RecommendedMenuView({ canAddCategory = true }: { canAddCategory?
           </div>
         )}
 
-        <div className="td-table-scroll">
+        {itemsQuery.isLoading ? <SkeletonTable columns={["Select", "Item", "Category", "Food type", "Actions"]} /> : <div className="td-table-scroll">
           <table className="td-table td-menu-table">
             <thead>
               <tr>
@@ -176,15 +188,15 @@ export function RecommendedMenuView({ canAddCategory = true }: { canAddCategory?
               ))}
             </tbody>
           </table>
-          {!rows.length && <div className="api-state">{itemsQuery.isLoading ? "Loading items…" : "No items found."}</div>}
-        </div>
+          {!rows.length && !itemsQuery.isError && <div className="api-state">No items found.</div>}
+        </div>}
         {filtered.length > 0 && <PageFooter page={current} totalPages={totalPages} total={filtered.length} pageSize={PAGE_SIZE} shown={rows.length} noun="items" onChange={setPage} />}
       </div>
 
       {categoryPanel && (
         <CategoryPanel
           onClose={() => setCategoryPanel(false)}
-          onSaved={(name) => { setCategoryPanel(false); setMessage(`${name} category added.`); }}
+          onSaved={(category) => { setCategoryPanel(false); setMessage(`${category.name} category added.`); }}
         />
       )}
       {itemPanel && (
@@ -194,7 +206,7 @@ export function RecommendedMenuView({ canAddCategory = true }: { canAddCategory?
           categories={categories}
           defaultCategoryId={categoryId === "all" ? "" : categoryId}
           onClose={() => setItemPanel(null)}
-          onSaved={(name, edited) => { setItemPanel(null); setMessage(edited ? `${name} updated.` : `${name} added to the recommended menu.`); }}
+          onSaved={(name, edited) => { setItemPanel(null); setSearch(""); setCategoryId("all"); setTypeFilter("all"); setPage(1); setMessage(edited ? `${name} updated.` : `${name} added to the recommended menu.`); }}
         />
       )}
       <ConfirmDialog
@@ -221,8 +233,12 @@ function Field({ label, required, hint, children }: { label: string; required?: 
 }
 
 /** Creates a category through POST /admin/categories (multipart: category_name + cat_img_id). */
-function CategoryPanel({ onClose, onSaved }: { onClose: () => void; onSaved: (name: string) => void }) {
-  const [createCategory, { isLoading: saving }] = useCreateAdminCategoryMutation();
+function CategoryPanel({ onClose, onSaved }: { onClose: () => void; onSaved: (category: MenuCategory) => void }) {
+  const [createCategory, { isLoading: creating }] = useCreateAdminCategoryMutation();
+  const [addSubcategories, { isLoading: adding }] = useAddAdminSubcategoriesMutation();
+  const saving = creating || adding;
+  const [createdCategory, setCreatedCategory] = useState<MenuCategory | null>(null);
+  const [subcategories, setSubcategories] = useState("");
   const [name, setName] = useState("");
   // The design has a description; POST /admin/categories only accepts a name and an image, so it is not sent.
   const [description, setDescription] = useState("");
@@ -248,30 +264,41 @@ function CategoryPanel({ onClose, onSaved }: { onClose: () => void; onSaved: (na
     const trimmed = name.trim();
     if (!trimmed) return setError("Enter a category name.");
     if (!file) return setImageError("Category image is required.");
-    const body = new FormData();
-    body.append("category_name", trimmed);
-    body.append("cat_img_id", file);
+    const names = [...new Map(subcategories.split("\n").map((value) => value.trim()).filter(Boolean).map((value) => [value.toLowerCase(), value])).values()];
+    setError("");
+    let category = createdCategory;
     try {
-      await createCategory(body).unwrap();
-      onSaved(trimmed);
+      if (!category) {
+        const body = new FormData();
+        body.append("category_name", trimmed);
+        body.append("cat_img_id", file);
+        const created = await createCategory(body).unwrap();
+        category = { id: created.category_id, name: created.category_name ?? trimmed, iconUrl: created.cat_img_url ?? undefined };
+        setCreatedCategory(category);
+      }
+      if (names.length) await addSubcategories({ categoryId: category.id, subcategories: names }).unwrap();
+      onSaved(category);
     } catch (err) {
       const message = (err as { data?: { message?: string } } | undefined)?.data?.message;
-      setError(message || "The category could not be saved. Try again.");
+      setError(category ? `Category created, but subcategories could not be saved. ${message || "Try again."}` : message || "The category could not be saved. Try again.");
     }
   };
 
   return (
-    <SidePanel open onClose={saving ? () => undefined : onClose} title="Add category" description="Category that restaurants can use on their menu."
+    <SidePanel open closeDisabled={saving} onClose={saving ? () => undefined : onClose} title="Add category" description="Category that restaurants can use on their menu."
       footer={<><button type="button" className="td-cancel-link" onClick={onClose} disabled={saving}>Cancel</button><button type="button" className="td-btn td-btn--primary" onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save"}</button></>}>
       <div className="td-upload">
         <label className="td-upload-box td-upload-box--icon" aria-label="Upload category image">
-          <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={choose} />
+          <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={choose} disabled={saving || !!createdCategory} />
           {preview ? <img src={preview} alt="Category" /> : <Icon name="bag" size={34} />}
         </label>
-        <div><label className="td-upload-link">Change icon<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={choose} /></label><p>Shown on the category card. JPG, PNG or WEBP, up to 2 MB.</p>{imageError && <p className="td-field-error">{imageError}</p>}</div>
+        <div><label className="td-upload-link">Change icon<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={choose} disabled={saving || !!createdCategory} /></label><p>Shown on the category card. JPG, PNG or WEBP, up to 2 MB.</p>{imageError && <p className="td-field-error">{imageError}</p>}</div>
       </div>
       <Field label="Category name" required hint="Each category name must be unique.">
-        <input type="text" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} placeholder="e.g. Biryani" maxLength={150} autoFocus disabled={saving} />
+        <input type="text" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} placeholder="e.g. Biryani" maxLength={150} autoFocus disabled={saving || !!createdCategory} />
+      </Field>
+      <Field label="Subcategories" hint="Optional. Enter one subcategory per line.">
+        <textarea rows={3} value={subcategories} onChange={(e) => setSubcategories(e.target.value)} placeholder={"Chicken Biryani\nMutton Biryani"} disabled={saving} />
       </Field>
       {error && <p className="td-field-error" role="alert">{error}</p>}
       <Field label="Description">
@@ -289,6 +316,7 @@ function ItemPanel({ item, categories, defaultCategoryId, onClose, onSaved }: {
   const saving = creating || updating;
   const [name, setName] = useState(item?.name ?? "");
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? defaultCategoryId);
+  const [subCategory, setSubCategory] = useState("");
   const [foodType, setFoodType] = useState<FoodType>(item?.foodType ?? "veg");
   // The API needs a preparation time (at least 1 minute) even though restaurants set their own prices.
   const [prepTime, setPrepTime] = useState(item?.prepTime ? String(item.prepTime) : "");
@@ -303,10 +331,12 @@ function ItemPanel({ item, categories, defaultCategoryId, onClose, onSaved }: {
     if (!name.trim()) return setError("Enter an item name.");
     if (!category) return setError("Select a category.");
     if (!Number.isInteger(minutes) || minutes < 1) return setError("Enter the preparation time in whole minutes (at least 1).");
-    if (!item && !picker.file) return setImageError("Add an image (JPG or WEBP, up to 2 MB).");
+    if (!item && !picker.file) { setImageError("Add an image (JPG or WEBP, up to 2 MB)."); return setError("An item image is required. Upload a JPG or WEBP image above."); }
     const body = new FormData();
     body.append("name", name.trim());
     body.append("category", category.name);
+    body.append("category_id", category.id);
+    if (!item && subCategory.trim()) body.append("sub_category", subCategory.trim());
     body.append("food_served", foodType);
     body.append("preparation_time_minutes", String(minutes));
     // Prices are not stored on recommendations; restaurants set their own.
@@ -317,7 +347,7 @@ function ItemPanel({ item, categories, defaultCategoryId, onClose, onSaved }: {
       else await createItem(body).unwrap();
       onSaved(name.trim(), !!item);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(itemSaveError(err));
     }
   };
 
@@ -340,6 +370,7 @@ function ItemPanel({ item, categories, defaultCategoryId, onClose, onSaved }: {
           {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </Field>
+      {!item && <Field label="Subcategory" hint="Optional. Enter a subcategory name for this item."><input type="text" value={subCategory} onChange={(event) => setSubCategory(event.target.value)} placeholder="e.g. Chicken Biryani" maxLength={255} disabled={saving} /></Field>}
       <div className="td-menu-field">
         <span>Food type<em> *</em></span>
         <div className="td-food-toggle" role="radiogroup" aria-label="Food type">
@@ -354,7 +385,7 @@ function ItemPanel({ item, categories, defaultCategoryId, onClose, onSaved }: {
         <input type="number" min={1} step={1} inputMode="numeric" value={prepTime} onChange={(e) => { setPrepTime(e.target.value); setError(""); }} placeholder="e.g. 20" disabled={saving} />
       </Field>
       {error && <p className="td-field-error" role="alert">{error}</p>}
-      <p className="td-menu-note">Restaurants set their own price and turn the item on when they add it to their menu.</p>
+      <p className="td-menu-note">Restaurants set their own price and availability for their menu items.</p>
     </SidePanel>
   );
 }

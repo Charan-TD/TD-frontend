@@ -12,6 +12,7 @@ type ConfirmDialogProps = {
   busyLabel?: string;
   busy?: boolean;
   tone?: "danger" | "default";
+  dangerIcon?: "cross" | "exclamation";
   confirmButtonTone?: "default" | "soft-green";
   onConfirm: () => void;
   onCancel: () => void;
@@ -26,6 +27,7 @@ export function ConfirmDialog({
   busyLabel,
   busy = false,
   tone = "default",
+  dangerIcon = "exclamation",
   confirmButtonTone = "default",
   onConfirm,
   onCancel,
@@ -57,7 +59,7 @@ export function ConfirmDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <div className="confirm-dialog-icon" aria-hidden="true">
-          {tone === "danger" ? "!" : "?"}
+          {tone === "danger" ? (dangerIcon === "cross" ? "×" : "!") : "?"}
         </div>
 
         <h3 id="confirm-dialog-title">{title}</h3>

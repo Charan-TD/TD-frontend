@@ -23,7 +23,7 @@ export function PrimaryActionButton({ className, sx, variant = "contained", ...p
         textTransform: "none",
         boxShadow: "none",
         whiteSpace: "nowrap",
-        "&:hover": { borderColor: colors.slateHover, backgroundColor: colors.slateHover, boxShadow: "none" },
+        "&:hover": { borderColor: colors.slate, backgroundColor: colors.slate, boxShadow: "none" },
         "&.Mui-disabled": { borderColor: "#cbd0d8", color: "#858d9a", backgroundColor: "#e9ebef" },
       }, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])]}
     />

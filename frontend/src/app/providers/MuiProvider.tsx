@@ -5,6 +5,9 @@ import type { ReactNode } from "react";
 import { colors, legacyOranges } from "../theme/tokens";
 
 const theme = createTheme({
+  components: {
+    MuiButtonBase: { defaultProps: { disableRipple: true } },
+  },
   palette: {
     primary: {
       main: legacyOranges.muiPrimary,

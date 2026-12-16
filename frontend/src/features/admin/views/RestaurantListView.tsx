@@ -9,6 +9,7 @@ import { PageFooter } from "../components/PageFooter";
 import { SectionSearch } from "../components/SectionActions";
 import { SkeletonTable } from "../components/Skeleton";
 import { StatusSwitch } from "../components/StatusSwitch";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { StatusTabs } from "../components/StatusTabs";
 import { TransientSuccessMessage } from "../components/TransientSuccessMessage";
 import { noAccess } from "../models/disabledReason";
@@ -39,6 +40,7 @@ type Props = {
 export function RestaurantListView({ onSelect, onReviewApprovals, canBlockRestaurants, canUnblockRestaurants }: Props) {
   const [updateRestaurantBlocked] = useSetRestaurantBlockedMutation();
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [statusTarget, setStatusTarget] = useState<Restaurant | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -153,7 +155,7 @@ export function RestaurantListView({ onSelect, onReviewApprovals, canBlockRestau
                               disabled={!allowed || updating}
                               tooltip={!allowed ? noAccess(blocked ? "activate restaurants" : "block restaurants") : updating ? "Please wait, restaurant status is being updated" : undefined}
                               tooltipKind={!allowed ? "access" : undefined}
-                              onChange={() => toggle(restaurant)} />
+                              onChange={() => setStatusTarget(restaurant)} />
                           )}
                         </td>
                       </tr>
@@ -167,6 +169,7 @@ export function RestaurantListView({ onSelect, onReviewApprovals, canBlockRestau
           </>
         )}
       </div>
+      <ConfirmDialog open={!!statusTarget} tone={statusTarget && !["inactive", "blocked"].includes(statusOf(statusTarget)) ? "danger" : "default"} title={statusTarget && ["inactive", "blocked"].includes(statusOf(statusTarget)) ? "Activate restaurant?" : "Block restaurant?"} message={<>Change the status of <strong>{statusTarget?.name}</strong>?</>} confirmLabel={statusTarget && ["inactive", "blocked"].includes(statusOf(statusTarget)) ? "Activate" : "Block"} busy={!!updatingId} busyLabel="Saving…" onCancel={() => setStatusTarget(null)} onConfirm={() => { if (statusTarget) void toggle(statusTarget).then(() => setStatusTarget(null)); }} />
     </section>
   );
 }

@@ -39,12 +39,13 @@ export function ListPagination({
           fontFamily: "inherit",
           fontSize: 14,
         },
+        "& .MuiPaginationItem-root:hover": { backgroundColor: "transparent" },
         "& .MuiPaginationItem-root.Mui-selected": {
           border: `1px solid ${colors.slate}`,
           color: colors.surface,
           backgroundColor: colors.slate,
         },
-        "& .MuiPaginationItem-root.Mui-selected:hover": { backgroundColor: colors.slateHover },
+        "& .MuiPaginationItem-root.Mui-selected:hover": { backgroundColor: colors.slate },
         "& .MuiPaginationItem-root.Mui-disabled": { opacity: 0.45 },
       }}
     />
