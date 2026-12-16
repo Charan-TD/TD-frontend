@@ -4,35 +4,28 @@ import { useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
 import { PageFooter } from "../../admin/components/PageFooter";
+import { PeriodFilter } from "../../admin/components/PeriodFilter";
+import { inPeriod as isInPeriod, type Period } from "../../admin/models/dashboardPeriod";
 import { SectionActions, SectionSearch } from "../../admin/components/SectionActions";
 import { SidePanel } from "../../admin/components/SidePanel";
 import { SkeletonTable } from "../../admin/components/Skeleton";
 import { StatusTabs } from "../../admin/components/StatusTabs";
 import { useGetAllStationsQuery } from "../../stations/api/stationsApi";
-import { useGetAllOrdersQuery, useGetOrdersPageQuery, useGetOrdersTotalQuery, useUpdateOrderStatusMutation, type Order } from "../api/ordersApi";
+import { orderDetailsId, riderType, useGetAllOrdersQuery, useGetOrderQuery, useGetOrdersPageQuery, useGetOrdersTotalQuery, useUpdateOrderStatusMutation, type Order } from "../api/ordersApi";
 
 const PAGE_SIZE = 10;
 
 type Tab = "all" | "active" | "delivered" | "cancelled";
-type Period = "today" | "yesterday" | "7d" | "30d" | "all";
-
-const PERIODS: { id: Period; label: string }[] = [
-  { id: "today", label: "Today" },
-  { id: "yesterday", label: "Yesterday" },
-  { id: "7d", label: "Last 7 days" },
-  { id: "30d", label: "Last 30 days" },
-  { id: "all", label: "All time" },
-];
 
 const statusKey = (order: Order) => String(order.status ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
 
 const STATUS_LABEL: Record<string, string> = {
   PLACED: "Placed", CONFIRMED: "Confirmed", PREPARING: "Preparing", READY: "Ready", OUT_FOR_DELIVERY: "Out for delivery",
-  DELIVERED: "Delivered", CANCELLED: "Cancelled", FAILED: "Failed",
+  DELIVERED: "Delivered", CANCELLED: "Cancelled", UNDELIVERED: "Undelivered", FAILED: "Failed",
 };
 const STATUS_TONE: Record<string, string> = {
   PLACED: "info", CONFIRMED: "info", PREPARING: "warn", READY: "purple", OUT_FOR_DELIVERY: "orange",
-  DELIVERED: "ok", CANCELLED: "bad", FAILED: "bad",
+  DELIVERED: "ok", CANCELLED: "bad", UNDELIVERED: "bad", FAILED: "bad",
 };
 
 const statusLabel = (order: Order) => STATUS_LABEL[statusKey(order)] ?? order.status_label ?? order.status ?? "-";
@@ -60,38 +53,43 @@ const amountOf = (value: unknown) => {
   return typeof amount === "number" && Number.isFinite(amount) ? amount : null;
 };
 
-const inPeriod = (order: Order, period: Period, now: Date) => {
-  if (period === "all") return true;
+const inPeriod = (order: Order, period: Period | null) => {
+  if (!period) return true;
   const created = toDate(order.created_at);
-  if (!created) return false;
-  if (period === "today") return sameDay(created, now);
-  if (period === "yesterday") return sameDay(created, new Date(now.getTime() - 86_400_000));
-  const days = period === "7d" ? 7 : 30;
-  return now.getTime() - created.getTime() <= days * 86_400_000;
+  return !!created && isInPeriod(created, period);
 };
 
-const stationOf = (order: Order) => order.delivery_station_name || order.station_name || order.boarding_station_name || "";
+const stationOf = (order: Order) => order.delivery_station_name || order.station?.name || order.station_name || order.boarding_station_name || "";
+
+function orderRating(order: Order) {
+  if (statusKey(order) !== "DELIVERED") return "—";
+  if (order.rating === undefined) return "Unavailable";
+  if (order.rating === null || order.rating === "") return "Not rated";
+  const rating = Number(order.rating);
+  return Number.isFinite(rating) && rating >= 1 && rating <= 5 ? `${rating} / 5` : "Unavailable";
+}
 
 export function OrdersView() {
   const [now] = useState(() => new Date());
   const [search, setSearch] = useState("");
   const [station, setStation] = useState("all");
-  const [period, setPeriod] = useState<Period>("all");
+  const [period, setPeriod] = useState<Period | null>(null);
   const [tab, setTab] = useState<Tab>("all");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Order | null>(null);
 
   const term = search.trim().toLowerCase();
   // Plain browsing (all stations, any time, no search, a status the server knows) uses the server's pages.
-  // The API can't filter by station, period or search, nor by "active" (several statuses), so those load
+  // The API can't filter by station, period or search, nor by tabs containing several statuses, so those load
   // every order (cached) and filter here.
-  const local = term !== "" || station !== "all" || period !== "all" || tab === "active";
+  const local = term !== "" || station !== "all" || period !== null || tab === "active" || tab === "cancelled";
   const allQuery = useGetAllOrdersQuery(undefined, { skip: !local });
-  const statusParam = tab === "delivered" ? "DELIVERED" : tab === "cancelled" ? "CANCELLED" : undefined;
+  const statusParam = tab === "delivered" ? "DELIVERED" : undefined;
   const pageQuery = useGetOrdersPageQuery({ page, limit: PAGE_SIZE, status: statusParam }, { skip: local });
   const totalAll = useGetOrdersTotalQuery();
   const totalDelivered = useGetOrdersTotalQuery({ status: "DELIVERED" });
   const totalCancelled = useGetOrdersTotalQuery({ status: "CANCELLED" });
+  const totalUndelivered = useGetOrdersTotalQuery({ status: "UNDELIVERED" });
   const stationsQuery = useGetAllStationsQuery();
   const orders = allQuery.data ?? [];
   const isLoading = local ? allQuery.isLoading : pageQuery.isLoading;
@@ -101,11 +99,11 @@ export function OrdersView() {
 
   const scoped = orders
     .filter((order) => station === "all" || stationOf(order) === station)
-    .filter((order) => inPeriod(order, period, now))
+    .filter((order) => inPeriod(order, period))
     .filter((order) => !term || [order.order_number, order.restaurant_name, order.restaurant_id, order.train_name, order.train_number, order.pnr, order.customer_name].some((value) => String(value ?? "").toLowerCase().includes(term)))
     .sort((a, b) => (toDate(b.created_at)?.getTime() ?? 0) - (toDate(a.created_at)?.getTime() ?? 0));
 
-  const isCancelled = (order: Order) => statusKey(order) === "CANCELLED";
+  const isCancelled = (order: Order) => ["CANCELLED", "UNDELIVERED"].includes(statusKey(order));
   const isDelivered = (order: Order) => statusKey(order) === "DELIVERED";
   const counts = local
     ? {
@@ -116,9 +114,9 @@ export function OrdersView() {
       }
     : {
         all: totalAll.data ?? 0,
-        active: Math.max(0, (totalAll.data ?? 0) - (totalDelivered.data ?? 0) - (totalCancelled.data ?? 0)),
+        active: Math.max(0, (totalAll.data ?? 0) - (totalDelivered.data ?? 0) - (totalCancelled.data ?? 0) - (totalUndelivered.data ?? 0)),
         delivered: totalDelivered.data ?? 0,
-        cancelled: totalCancelled.data ?? 0,
+        cancelled: (totalCancelled.data ?? 0) + (totalUndelivered.data ?? 0),
       };
   const filtered = scoped.filter((order) => tab === "all" || (tab === "delivered" ? isDelivered(order) : tab === "cancelled" ? isCancelled(order) : !isCancelled(order) && !isDelivered(order)));
   const total = local ? filtered.length : pageQuery.data?.total ?? 0;
@@ -141,11 +139,7 @@ export function OrdersView() {
             {stations.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
-        <label className="td-select">
-          <select value={period} onChange={(event) => { setPeriod(event.target.value as Period); setPage(1); }} aria-label="Period">
-            {PERIODS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </label>
+        <PeriodFilter period={period} onChange={(value) => { setPeriod(value); setPage(1); }} onClear={() => { setPeriod(null); setPage(1); }} />
       </SectionActions>
 
       {isError && <div className="api-state api-state--error">Unable to load orders. Check the API connection.</div>}
@@ -153,16 +147,16 @@ export function OrdersView() {
       <div className="td-table-card">
         <div className="td-table-card-head td-table-card-head--end">
           <StatusTabs placement="inline" label="Filter orders by status" value={tab} onChange={(value) => { setTab(value as Tab); setPage(1); }}
-            tabs={[{ id: "all", label: "All", count: counts.all }, { id: "active", label: "Active", count: counts.active }, { id: "delivered", label: "Delivered", count: counts.delivered }, { id: "cancelled", label: "Cancelled", count: counts.cancelled }]} />
+            tabs={[{ id: "all", label: "All", count: counts.all }, { id: "active", label: "Active", count: counts.active }, { id: "delivered", label: "Delivered", count: counts.delivered }, { id: "cancelled", label: "Cancelled / Undelivered", count: counts.cancelled }]} />
         </div>
 
-        {isLoading && !isError && <SkeletonTable columns={["Order", "Restaurant · Station", "Delivery by", "Amount", "Status"]} />}
+        {isLoading && !isError && <SkeletonTable columns={["Order", "Restaurant · Station", "Delivery by", "Amount", "Status", "Rating", "Actions"]} />}
 
         {!isLoading && !isError && (
           <>
             <div className="td-table-scroll">
               <table className="td-table td-ord-table">
-                <thead><tr><th>Order</th><th>Restaurant · Station</th><th>Delivery by</th><th className="td-th-right">Amount</th><th>Status</th><th><span className="td-sr">Actions</span></th></tr></thead>
+                <thead><tr><th>Order</th><th>Restaurant · Station</th><th>Delivery by</th><th className="td-th-right">Amount</th><th>Status</th><th>Rating</th><th><span className="td-sr">Actions</span></th></tr></thead>
                 <tbody>
                   {rows.map((order) => (
                     <tr key={order.id}>
@@ -170,10 +164,11 @@ export function OrdersView() {
                         <button type="button" className="td-ord-link" onClick={() => setSelected(order)}>{order.order_number || "-"}</button>
                         <small className="td-ord-sub">Placed {stamp(order.created_at)}</small>
                       </td>
-                      <td><div className="td-contact"><span>{order.restaurant_name || "-"}</span><small>{stationOf(order) || "-"}</small></div></td>
-                      <td><strong>{stamp(order.delivery_deadline)}</strong></td>
+                      <td><div className="td-contact"><strong>{order.restaurant_name || "-"}</strong><small>{stationOf(order) || "-"}</small></div></td>
+                      <td>{order.rider?.name || order.rider?.id ? <div className="td-contact"><strong>{order.rider.name?.trim() || "Rider"}</strong><small>{[order.rider.id?.trim(), riderType(order.rider.id)].filter(Boolean).join(" · ")}</small></div> : "—"}</td>
                       <td className="td-th-right">{money(order.total) ?? "-"}</td>
                       <td><StatusDot order={order} /></td>
+                      <td>{orderRating(order)}</td>
                       <td className="td-th-right"><button type="button" className="td-view-link" onClick={() => setSelected(order)} aria-label={`View ${order.order_number ?? "order"}`}>View</button></td>
                     </tr>
                   ))}
@@ -203,21 +198,29 @@ const STEPS = [
   { key: "DELIVERED", label: "Delivered at seat" },
 ];
 
-function OrderPanel({ order, onClose }: { order: Order | null; onClose: () => void }) {
+function OrderPanel({ order: selectedOrder, onClose }: { order: Order | null; onClose: () => void }) {
   const [updateStatus, { isLoading: cancelling }] = useUpdateOrderStatusMutation();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const detailId = orderDetailsId(selectedOrder);
+  const detail = useGetOrderQuery(detailId, { skip: !detailId, refetchOnMountOrArgChange: true });
 
   const close = () => { setConfirming(false); setError(null); onClose(); };
 
-  if (!order) return <SidePanel open={false} onClose={onClose} title="Order">{null}</SidePanel>;
+  if (!selectedOrder) return <SidePanel open={false} onClose={onClose} title="Order">{null}</SidePanel>;
+  if (!detailId || detail.isLoading || detail.isFetching || detail.isError || !detail.currentData) return <SidePanel open onClose={close} title={selectedOrder.order_number ?? "Order"}>
+    {!detailId ? <div className="api-state api-state--error" role="alert">Order details are unavailable because the order list did not provide an order number.</div>
+      : detail.isError ? <div className="api-state api-state--error" role="alert">Unable to load order details. <button type="button" className="td-link-button" onClick={() => void detail.refetch()}>Retry</button></div>
+      : <div className="api-state" role="status">Loading order details…</div>}
+  </SidePanel>;
+  const order = { ...selectedOrder, ...detail.currentData };
 
   const key = statusKey(order);
   const placed = toDate(order.created_at);
   const deadline = toDate(order.delivery_deadline);
   const updated = toDate(order.updated_at);
   const stage = key === "CONFIRMED" ? 1 : Math.max(0, STEPS.findIndex((step) => step.key === key));
-  const ended = key === "CANCELLED" || key === "FAILED";
+  const ended = key === "CANCELLED" || key === "UNDELIVERED" || key === "FAILED";
   const canCancel = !ended && key !== "DELIVERED";
   // The list falls back to the order number when the server sends no row ID; the status call needs the real one.
   const realId = !!order.id && order.id !== order.order_number && !order.id.startsWith("order-");
@@ -253,7 +256,7 @@ function OrderPanel({ order, onClose }: { order: Order | null; onClose: () => vo
     }
   };
 
-  const phone = order.customer_phone ?? order.customer_mobile;
+  const phone = order.customer?.phone || order.customer_phone || order.customer_mobile;
   const train = [order.train_number, order.train_name].filter(Boolean).join(" · ");
   const seat = [order.coach, order.seat].filter(Boolean).join(" / ");
   const station = [order.delivery_station_name, order.delivery_station_code && `(${order.delivery_station_code})`].filter(Boolean).join(" ");
@@ -286,7 +289,7 @@ function OrderPanel({ order, onClose }: { order: Order | null; onClose: () => vo
           <section>
             <h4>Customer</h4>
             <dl>
-              <Row label="Name">{order.customer_name || "-"}</Row>
+              <Row label="Name">{order.customer?.name || order.customer_name || "-"}</Row>
               <Row label="Mobile">{phone || "-"}</Row>
               <Row label="PNR">{order.pnr || "-"}</Row>
             </dl>
@@ -309,6 +312,14 @@ function OrderPanel({ order, onClose }: { order: Order | null; onClose: () => vo
               <Row label="Restaurant ID">{order.restaurant_id || "-"}</Row>
             </dl>
           </section>
+
+          {key === "DELIVERED" && <section>
+            <h4>Customer feedback</h4>
+            <dl>
+              <Row label="Rating">{orderRating(order)}</Row>
+              <Row label="Review">{order.review === undefined ? "Unavailable" : order.review?.trim() || "No review provided"}</Row>
+            </dl>
+          </section>}
 
           <section>
             <h4>Items &amp; bill</h4>

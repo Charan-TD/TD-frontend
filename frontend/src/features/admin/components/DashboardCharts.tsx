@@ -144,14 +144,14 @@ export function OrdersChart({ buckets }: { buckets: OrderBucket[] }) {
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Orders per day" onMouseLeave={() => setHover(null)}>
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#fa8a1b" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#fa8a1b" stopOpacity="0" />
+            <stop offset="0%" stopColor="#ee5b00" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#ee5b00" stopOpacity="0" />
           </linearGradient>
         </defs>
         {buckets.length > 1 && <path d={`${line}L${x(buckets.length - 1)},${T + plotH}L${x(0)},${T + plotH}Z`} fill={`url(#${gradientId})`} />}
-        <path d={line} fill="none" stroke="#e8700d" strokeWidth="2.2" strokeLinecap="round" />
+        <path d={line} fill="none" stroke="#ee5b00" strokeWidth="2.2" strokeLinecap="round" />
         {buckets.map((b, i) => (i % labelStep === 0 || i === buckets.length - 1) && <text key={b.key} x={x(i)} y={H - 8} textAnchor="middle" className="td-axis td-axis--month">{b.label}</text>)}
-        {active !== null && <circle cx={x(active)} cy={y(buckets[active].count)} r="5" fill="#e8700d" stroke="#fff" strokeWidth="2" pointerEvents="none" />}
+        {active !== null && <circle cx={x(active)} cy={y(buckets[active].count)} r="5" fill="#ee5b00" stroke="#fff" strokeWidth="2" pointerEvents="none" />}
         {tip && (
           <g pointerEvents="none">
             <rect x={tipX} y={tipY} width={tipW} height={tipH} rx="8" className="td-tip" />

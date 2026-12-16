@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { smoothPath } from "../admin/components/DashboardCharts";
 
-export const COLORS = { teal: "#23977f", blue: "#2f6bbf", purple: "#7a5bc4", orange: "#e8730c", red: "#d9473f" };
+export const COLORS = { teal: "#23977f", blue: "#2f6bbf", purple: "#7a5bc4", orange: "#ee5b00", red: "#d9473f" };
 
 function useWidth(initial = 640) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -94,8 +94,8 @@ export function BarRows({ rows, color = COLORS.blue, labelWidth = 108 }: { rows:
   const max = Math.max(...rows.map((row) => row.value), 1);
   return (
     <ul className="td-an-rows">
-      {rows.map((row) => (
-        <li key={row.label} style={{ gridTemplateColumns: `${labelWidth}px minmax(0, 1fr) 56px` }}>
+      {rows.map((row, index) => (
+        <li key={`${row.label}-${index}`} style={{ gridTemplateColumns: `${labelWidth}px minmax(0, 1fr) 56px` }}>
           <span>{row.label}</span>
           <i><u style={{ width: `${(row.value / max) * 100}%`, background: color }} /></i>
           <b>{row.text}</b>

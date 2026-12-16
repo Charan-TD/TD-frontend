@@ -41,7 +41,9 @@ export function ListToolbar({ value, onChange, placeholder, label, refreshing = 
           "& .MuiOutlinedInput-notchedOutline": { borderColor: colors.line },
           "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: colors.lineHover },
           "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: legacyOranges.focusSearch, borderWidth: 1 },
-          "&.Mui-focused": { boxShadow: "0 0 0 3px rgba(255, 107, 33, .10)" },
+          "&.Mui-focused": { boxShadow: "none" },
+          "&.Mui-focused .MuiInputAdornment-root": { visibility: "hidden" },
+          "& .MuiInputBase-input:focus-visible": { outline: "none" },
           "& .MuiInputBase-input": {
             height: "100%",
             p: "0 14px 0 0",

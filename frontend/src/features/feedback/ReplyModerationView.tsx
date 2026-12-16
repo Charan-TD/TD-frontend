@@ -3,6 +3,8 @@
 import { useState } from "react";
 
 import { PageFooter } from "../admin/components/PageFooter";
+import { PeriodFilter, periodDate } from "../admin/components/PeriodFilter";
+import type { Period } from "../admin/models/dashboardPeriod";
 import { SectionSearch } from "../admin/components/SectionActions";
 import { SidePanel } from "../admin/components/SidePanel";
 import { SkeletonTable } from "../admin/components/Skeleton";
@@ -21,10 +23,11 @@ import {
 const PAGE_SIZE = 10;
 const MAX_REASON = 5000;
 
-const STATUS_LABEL: Record<ReplyStatus, { label: string; tone: string }> = {
+const STATUS_LABEL: Record<ReviewReply["status"], { label: string; tone: string }> = {
   PENDING_APPROVAL: { label: "Pending approval", tone: "warn" },
   APPROVED: { label: "Approved", tone: "ok" },
   REJECTED: { label: "Rejected", tone: "bad" },
+  UNKNOWN: { label: "Unknown", tone: "muted" },
 };
 
 const dateOf = (value: string | null) => {
@@ -42,18 +45,19 @@ export function Stars({ value, size = 12 }: { value: number | null; size?: numbe
   );
 }
 
-function StatusBadge({ status }: { status: ReplyStatus }) {
+function StatusBadge({ status }: { status: ReviewReply["status"] }) {
   const { label, tone } = STATUS_LABEL[status];
   return <span className={`td-ord-status td-ord-status--${tone}`}>{label}</span>;
 }
 
 /** Restaurant replies to customer reviews wait here until an admin approves or rejects them. */
 export function ReplyModerationView({ canModerate }: { canModerate: boolean }) {
-  const [tab, setTab] = useState<"all" | ReplyStatus>("PENDING_APPROVAL");
+  const [tab, setTab] = useState<"all" | ReplyStatus>("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [period, setPeriod] = useState<Period | null>(null);
+  const startDate = period ? periodDate(period.from) : "";
+  const endDate = period ? periodDate(period.to) : "";
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
 
@@ -69,6 +73,9 @@ export function ReplyModerationView({ canModerate }: { canModerate: boolean }) {
   const total = replies.currentData?.total ?? 0;
   const totalPages = replies.currentData?.totalPages ?? 1;
   const loading = replies.isLoading || (replies.isFetching && !replies.currentData);
+  const ratings = rows.flatMap((row) => row.rating != null && row.rating >= 1 && row.rating <= 5 ? [row.rating] : []);
+  const average = ratings.length ? ratings.reduce((sum, value) => sum + value, 0) / ratings.length : null;
+  const lowPercent = ratings.length ? Math.round(ratings.filter((value) => value <= 2).length * 100 / ratings.length) : null;
   // Deciding the last reply on a page can leave that page past the end.
   if (replies.currentData && page > totalPages) setPage(totalPages);
 
@@ -78,27 +85,33 @@ export function ReplyModerationView({ canModerate }: { canModerate: boolean }) {
       <TransientSuccessMessage message={message} />
       {replies.isError && <div className="api-state api-state--error" role="alert">Unable to load restaurant replies. {errorMessage(replies.error)}</div>}
 
+      {!invalidRange && !replies.isError && replies.currentData && <section className="td-fb-summary" aria-label="Ratings for the current page of replies">
+        <div className="td-fb-avg"><small>Average rating</small><p><strong>{average == null ? "—" : average.toFixed(1)}</strong><span> / 5</span></p><Stars value={average} size={14} /><small>From {ratings.length} rated {ratings.length === 1 ? "review" : "reviews"} on this page</small></div>
+        <ul className="td-fb-dist" aria-label="Rating distribution on this page">{[5, 4, 3, 2, 1].map((star) => {
+          const share = ratings.length ? Math.round(ratings.filter((value) => Math.round(value) === star).length * 100 / ratings.length) : 0;
+          return <li key={star}><span>{star} ★</span><i><u className={star >= 4 ? "is-good" : star === 3 ? "is-mid" : "is-bad"} style={{ width: `${share}%` }} /></i><b>{ratings.length ? `${share}%` : "—"}</b></li>;
+        })}</ul>
+        <div className="td-fb-stats"><div><small>Pending approval (all)</small><strong>{pending.data?.total ?? "—"}</strong></div><div><small>Low ratings on this page</small><strong className="td-an-bad">{lowPercent == null ? "—" : `${lowPercent}%`}</strong></div></div>
+      </section>}
+
       <div className="td-table-card">
-        <div className="td-table-card-head">
-          <h3>Customer reviews and restaurant replies</h3>
+        <div className="td-table-card-head td-table-card-head--end">
           <StatusTabs placement="inline" label="Filter replies by status" value={tab} onChange={(value) => { setTab(value as typeof tab); setPage(1); }}
             tabs={[
-              { id: "PENDING_APPROVAL", label: "Pending", count: pending.data?.total },
+              { id: "all", label: "All" },
+              { id: "PENDING_APPROVAL", label: "Pending approval", count: pending.data?.total },
               { id: "APPROVED", label: "Approved" },
               { id: "REJECTED", label: "Rejected" },
-              { id: "all", label: "All" },
             ]} />
         </div>
 
         <div className="td-reply-filters">
-          <label>Submitted from<input type="date" className="td-input" value={startDate} max={endDate || undefined} onChange={(event) => { setStartDate(event.target.value); setPage(1); }} /></label>
-          <label>to<input type="date" className="td-input" value={endDate} min={startDate || undefined} onChange={(event) => { setEndDate(event.target.value); setPage(1); }} /></label>
-          {(startDate || endDate) && <button type="button" className="td-view-link" onClick={() => { setStartDate(""); setEndDate(""); setPage(1); }}>Clear dates</button>}
+          <PeriodFilter period={period} onChange={(value) => { setPeriod(value); setPage(1); }} onClear={() => { setPeriod(null); setPage(1); }} />
           <button type="button" className="td-btn td-btn--small" disabled={replies.isFetching || invalidRange} onClick={() => { void replies.refetch(); void pending.refetch(); }}>{replies.isFetching ? "Refreshing..." : "Refresh"}</button>
         </div>
         {invalidRange && <div className="api-state api-state--error" role="alert">The start date must be on or before the end date.</div>}
 
-        {loading && !replies.isError && <SkeletonTable columns={["Restaurant", "Customer", "Rating", "Reply", "Status"]} />}
+        {loading && !replies.isError && <SkeletonTable columns={["Customer", "Restaurant", "Review and reply", "Date", "Status", "Actions"]} />}
 
         {!loading && !replies.isError && !invalidRange && (
           <>
@@ -115,7 +128,7 @@ export function ReplyModerationView({ canModerate }: { canModerate: boolean }) {
                       <td><StatusBadge status={reply.status} /></td>
                       <td className="td-th-right">
                         <button type="button" className="td-view-link" onClick={() => setSelectedId(reply.id)} aria-label={`Review reply from ${reply.restaurantName}`}>
-                          {reply.status === "PENDING_APPROVAL" ? "Review" : "View"}
+                          {reply.status === "PENDING_APPROVAL" ? "Review reply" : "View"}
                         </button>
                       </td>
                     </tr>

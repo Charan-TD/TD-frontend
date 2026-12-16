@@ -6,6 +6,7 @@ import { orderTotal, rupees } from "../../admin/viewmodels/userOrders";
 import { useGetAllOrdersQuery, type Order } from "../../orders/api/ordersApi";
 import { useGetAllRestaurantsQuery } from "../../restaurants/api/restaurantsApi";
 import { useGetAllStationsQuery, type Station } from "../api/stationsApi";
+import { averageStationRating } from "../models/stationRating";
 
 type Period = "month" | "last-month" | "30" | "all";
 const PERIODS: [Period, string][] = [["month", "This month"], ["last-month", "Last month"], ["30", "Last 30 days"], ["all", "All time"]];
@@ -47,9 +48,10 @@ export function StationPerformanceView() {
     const byId = new Set(stations.map((s) => s.id));
     const byName = new Map(stations.map((s) => [s.name.trim().toLowerCase(), s.id]));
     return (order: Order): string | null =>
-      (order.delivery_station_code ? byCode.get(order.delivery_station_code.trim().toUpperCase()) : undefined)
+      (order.delivery_station_code || order.station?.code ? byCode.get((order.delivery_station_code || order.station?.code || "").trim().toUpperCase()) : undefined)
       ?? (order.delivery_station_id && byId.has(order.delivery_station_id) ? order.delivery_station_id : undefined)
       ?? (order.delivery_station_name ? byName.get(order.delivery_station_name.trim().toLowerCase()) : undefined)
+      ?? (order.station?.name ? byName.get(order.station.name.trim().toLowerCase()) : undefined)
       ?? null;
   }, [stations]);
 
@@ -64,7 +66,7 @@ export function StationPerformanceView() {
       const mine = orders.filter((order) => inside(order, current) && stationOf(order) === station.id);
       const cancelled = mine.filter((order) => isCancelled(order.status)).length;
       const restaurants = new Set(mine.map((order) => order.restaurant_id ?? order.restaurant_name).filter(Boolean));
-      return { station, orders: mine.length, revenue: sales(mine), restaurants: restaurants.size, cancelRate: mine.length ? (cancelled / mine.length) * 100 : 0 };
+      return { station, orders: mine.length, revenue: sales(mine), restaurants: restaurants.size, rating: averageStationRating(mine), cancelRate: mine.length ? (cancelled / mine.length) * 100 : 0 };
     });
     const restaurantsHere = new Set(now_.map((order) => order.restaurant_id ?? order.restaurant_name).filter(Boolean));
     return { total: now_.length, revenue: sales(now_), ordersDelta: delta(now_.length, before.length), revenueDelta: delta(sales(now_), sales(before)), rows, restaurantsHere: restaurantsHere.size };
@@ -127,7 +129,7 @@ export function StationPerformanceView() {
         <div className="td-table-card-head"><h3>Station breakdown</h3></div>
         <div className="td-table-scroll">
           <table className="td-table">
-            <thead><tr><th>Station</th><th className="td-th-right">Orders</th><th className="td-th-right">Revenue</th><th className="td-th-right">Restaurants</th><th className="td-th-right">Avg delivery</th><th className="td-th-right">Cancelled</th></tr></thead>
+            <thead><tr><th>Station</th><th className="td-th-right">Orders</th><th className="td-th-right">Revenue</th><th className="td-th-right">Restaurants</th><th className="td-th-right">Avg rating</th><th className="td-th-right">Avg delivery</th><th className="td-th-right">Cancelled</th></tr></thead>
             <tbody>
               {sorted.map((row) => (
                 <tr key={row.station.id}>
@@ -135,6 +137,7 @@ export function StationPerformanceView() {
                   <td className="td-num">{row.orders.toLocaleString("en-IN")}</td>
                   <td className="td-num"><strong>{rupees(row.revenue)}</strong></td>
                   <td className="td-num">{row.restaurants}</td>
+                  <td className="td-num">{row.rating == null ? "—" : `${row.rating.toFixed(1)} / 5`}</td>
                   <td className="td-num td-faint">—</td>
                   <td className={`td-num${row.cancelRate >= 3 ? " td-num--bad" : ""}`}>{row.orders ? `${row.cancelRate.toFixed(1)}%` : "—"}</td>
                 </tr>

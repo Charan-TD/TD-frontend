@@ -65,3 +65,10 @@ test("counts refresh when the matching list is invalidated", () => {
   assert.deepEqual(endpointsOf("restaurants/api/restaurantsApi.ts").getRestaurantsTotal.providesTags, [{ type: "Restaurant", id: "LIST" }]);
   assert.deepEqual(endpointsOf("stations/api/stationsApi.ts").getStationsTotal.providesTags, [{ type: "Station", id: "LIST" }]);
 });
+
+test("station updates include the required note and preserve cleared coordinates", () => {
+  const update = endpointsOf("stations/api/stationsApi.ts").updateStation;
+  assert.deepEqual(update.query({ id: "station-id", changes: { status: false, latitude: null, note: "Maintenance" } }), {
+    url: "/stations/station-id", method: "PATCH", body: { status: false, latitude: null, note: "Maintenance" },
+  });
+});

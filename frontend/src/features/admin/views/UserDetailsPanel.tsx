@@ -1,6 +1,7 @@
 "use client";
 
 import { InitialsAvatar } from "../components/InitialsAvatar";
+import { useGetUserQuery } from "../api/usersApi";
 import { SidePanel } from "../components/SidePanel";
 import { StatusSwitch } from "../components/StatusSwitch";
 import { TransientSuccessMessage } from "../components/TransientSuccessMessage";
@@ -28,6 +29,8 @@ export function UserDetailsPanel({ user, onClose, onToggleBlock, onViewActivity,
   const stats = useUserOrders(user.id);
   const complaints = useComplaints().filter((c) => c.customerId === user.id || (user.full_name && c.customerName.toLowerCase() === user.full_name.toLowerCase()));
   const blocked = isUserBlocked(user);
+  const detail = useGetUserQuery(user.id, { skip: !blocked || !user.id, refetchOnMountOrArgChange: true });
+  const reason = detail.currentData?.reason || detail.currentData?.status_reason || user.reason || user.status_reason;
   const name = user.full_name ?? "Unnamed user";
   const contact = [user.phone, user.email].filter(Boolean).join(" · ");
   const hint = !canUpdate ? noAccess(blocked ? "unblock users" : "block users") : isUpdating ? "Please wait, the user's status is being updated" : undefined;
@@ -94,6 +97,8 @@ export function UserDetailsPanel({ user, onClose, onToggleBlock, onViewActivity,
         <span><b>Account status</b><small>Turn off to block this user from ordering</small></span>
         <StatusSwitch checked={!blocked} onLabel="Active" offLabel="Blocked" label={`${blocked ? "Unblock" : "Block"} ${name}`} disabled={!canUpdate || isUpdating} tooltip={hint} tooltipKind={canUpdate ? undefined : "access"} onChange={onToggleBlock} />
       </div>
+      {blocked && <div className="td-user-section-head"><h4>Reason for blocking</h4></div>}
+      {blocked && <p className="td-user-empty">{detail.isFetching ? "Loading reason…" : reason || (detail.isError ? "Unable to load the reason." : "No reason available.")}</p>}
     </SidePanel>
   );
 }

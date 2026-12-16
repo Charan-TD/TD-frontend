@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
 import { SidePanel } from "../components/SidePanel";
 import { StatusSwitch } from "../components/StatusSwitch";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   useGetRestaurantMenuItemsQuery,
   useSetMenuItemStatusMutation,
@@ -49,6 +50,7 @@ export function RestaurantMenuPanel({ restaurantId, restaurantName }: { restaura
 
   const [setStatus, { isLoading: saving }] = useSetMenuItemStatusMutation();
   const [deactivating, setDeactivating] = useState<MenuItem | null>(null);
+  const [activating, setActivating] = useState<MenuItem | null>(null);
   const [reason, setReason] = useState(REASONS[0]);
   const [note, setNote] = useState("");
   const [viewing, setViewing] = useState<MenuItem | null>(null);
@@ -64,6 +66,7 @@ export function RestaurantMenuPanel({ restaurantId, restaurantName }: { restaura
     try {
       await setStatus({ restaurantId, itemId: item.id, active, reason: why }).unwrap();
       setDeactivating(null);
+      setActivating(null);
       setViewing(null);
     } catch (err) {
       setActionError(errorMessage(err));
@@ -147,7 +150,7 @@ export function RestaurantMenuPanel({ restaurantId, restaurantName }: { restaura
                   tooltip={busy ? "Please wait, the item is being updated" : undefined}
                   onChange={() => {
                     setActionError(null);
-                    if (off) void apply(item, true);
+                    if (off) setActivating(item);
                     else { setReason(REASONS[0]); setNote(""); setDeactivating(item); }
                   }}
                 />
@@ -210,7 +213,7 @@ export function RestaurantMenuPanel({ restaurantId, restaurantName }: { restaura
         footer={viewing && (
           <>
             <button type="button" className="td-btn td-btn--small" onClick={() => setViewing(null)}>Close</button>
-            <button type="button" className="td-btn td-btn--primary td-btn--small" disabled={saving} onClick={() => void apply(viewing, true)}>{saving ? "Turning on…" : "Turn item back on"}</button>
+            <button type="button" className="td-btn td-btn--primary td-btn--small" disabled={saving} onClick={() => setActivating(viewing)}>{saving ? "Turning on…" : "Turn item back on"}</button>
           </>
         )}
       >
@@ -228,6 +231,7 @@ export function RestaurantMenuPanel({ restaurantId, restaurantName }: { restaura
           );
         })()}
       </SidePanel>
+      <ConfirmDialog open={!!activating} title="Turn on menu item?" message={<>Turn on <strong>{activating?.name}</strong> for {restaurantName}?{actionError && <p role="alert">{actionError}</p>}</>} confirmLabel="Turn on" busy={saving} busyLabel="Saving…" onCancel={() => { setActivating(null); setActionError(null); }} onConfirm={() => { if (activating) void apply(activating, true); }} />
     </div>
   );
 }

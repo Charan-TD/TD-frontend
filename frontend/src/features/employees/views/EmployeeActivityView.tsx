@@ -5,17 +5,36 @@ import { Icon } from "../../admin/components/Icon";
 import { InitialsAvatar } from "../../admin/components/InitialsAvatar";
 import { SectionSearch } from "../../admin/components/SectionActions";
 import { Skeleton } from "../../admin/components/Skeleton";
+import { PageFooter } from "../../admin/components/PageFooter";
+import { errorMessage } from "../../admin/views/approvalShared";
 import { useGetEmployeesQuery } from "../api/adminUsersApi";
+import { useGetEmployeeEventLogsQuery } from "../api/employeeEventLogsApi";
 import { PORTAL_SECTIONS } from "../models/employee";
 import { hasEdit, hasView, isLinkedResource, isPausedSection, sectionDisplayName } from "../models/permissions";
 
-/**
- * Employee activity: pick an employee to see who they are and what they can
- * access. The action log itself needs audit logging in the backend, which does
- * not exist yet, so it says so instead of showing made-up activity.
- */
+function EmployeeEventLog({ empId }: { empId: string }) {
+  const [page, setPage] = useState(1);
+  const logs = useGetEmployeeEventLogsQuery({ empId, page, limit: 20 });
+  const data = logs.currentData;
+  return <article className="td-activity-feed-card">
+    <header><h3>Activity log</h3></header>
+    <p className="td-activity-context">Recorded events for {empId}, newest first.</p>
+    {logs.isFetching && !data && <div className="api-state" role="status">Loading activity log…</div>}
+    {logs.isError && <div className="api-state api-state--error" role="alert">Unable to load activity log. {errorMessage(logs.error)} <button type="button" onClick={() => void logs.refetch()}>Retry</button></div>}
+    {!logs.isError && data && <>
+      <div className="td-activity-feed-scroll" role="region" aria-label="Employee activity log" tabIndex={0}>
+        {data.logs.length ? <ul>{data.logs.map((entry) => {
+          const date = new Date(entry.created_at);
+          return <li className="td-employee-log-row" key={entry.id}><i /><span>{entry.message || entry.event_log?.event || "Unknown event"}{entry.message && entry.event_log?.event && <small className="td-activity-status">{entry.event_log.event}</small>}</span><time dateTime={entry.created_at}>{Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}</time></li>;
+        })}</ul> : <p className="td-user-empty td-activity-none">No recorded events for this employee.</p>}
+      </div>
+      {data.pagination.total > 0 && <PageFooter page={data.pagination.page} totalPages={data.pagination.total_pages} total={data.pagination.total} pageSize={data.pagination.limit} shown={data.logs.length} noun="events" onChange={setPage} disabled={logs.isFetching} />}
+    </>}
+  </article>;
+}
+
 export function EmployeeActivityView({ onManageAccess }: { onBack?: () => void; onManageAccess?: (employeeId: string) => void }) {
-  const { data, isLoading } = useGetEmployeesQuery({ all: true, includeRoleMetadata: true });
+  const { data, isLoading, isError, error, refetch } = useGetEmployeesQuery({ all: true, includeRoleMetadata: true });
   const employees = data?.employees ?? [];
   const [query, setQuery] = useState("");
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -72,13 +91,9 @@ export function EmployeeActivityView({ onManageAccess }: { onBack?: () => void; 
                 </div>
               </div>
             </article>
-            <article className="td-card td-activity-empty">
-              <span className="td-activity-icon"><Icon name="clock" size={20} /></span>
-              <h3>Activity log isn’t available yet</h3>
-              <p>Which actions {selected.name} performed, and when, will appear here once audit logging is added to the backend.</p>
-            </article>
+            {selected.empId ? <EmployeeEventLog key={selected.empId} empId={selected.empId} /> : <div className="api-state">No employee ID is available for this employee.</div>}
           </>
-        ) : !isLoading && <div className="api-state">No employees found.</div>}
+        ) : isError ? <div className="api-state api-state--error" role="alert">Unable to load employees. {errorMessage(error)} <button type="button" onClick={() => void refetch()}>Retry</button></div> : !isLoading && <div className="api-state">No employees found.</div>}
       </div>
     </section>
   );

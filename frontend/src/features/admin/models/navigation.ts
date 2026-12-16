@@ -60,7 +60,6 @@ export const navigationSubsections: Record<NavigationSectionId, NavigationItem[]
     { id: "restaurants-all", label: "All Restaurants", icon: "store", section: "restaurants", managementId: "restaurants" },
     { id: "restaurants-menu", label: "Recommended menu", icon: "file", section: "restaurants", managementId: "restaurants" },
     { id: "restaurants-approvals", label: "Approvals", icon: "check", section: "restaurants", managementId: "restaurants" },
-    { id: "restaurants-qty", label: "Quantity types", icon: "settings", section: "restaurants", managementId: "restaurants" },
   ],
   riders: [
     { id: "riders-all", label: "Riders", icon: "rider", section: "riders", managementId: "riders" },
@@ -72,8 +71,6 @@ export const navigationSubsections: Record<NavigationSectionId, NavigationItem[]
   grouporders: [],
   feedback: [
     { id: "feedback-reviews", label: "Reviews", icon: "star", section: "feedback", managementId: "feedback" },
-    { id: "feedback-replies", label: "Reply approvals", icon: "check", section: "feedback", managementId: "feedback" },
-    { id: "feedback-ratings", label: "Ratings", icon: "star", section: "feedback", managementId: "feedback" },
     { id: "feedback-complaints", label: "Complaints", icon: "file", section: "feedback", managementId: "feedback" },
   ],
   stations: [],

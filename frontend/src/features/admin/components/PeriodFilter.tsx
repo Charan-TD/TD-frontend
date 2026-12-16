@@ -10,8 +10,8 @@ import {
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const shortDay = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-function RangeCalendar({ initial, onCancel, onApply }: { initial: Period; onCancel: () => void; onApply: (from: Date, to: Date) => void }) {
-  const today = startOfDay(new Date());
+function RangeCalendar({ initial, now, onCancel, onApply }: { initial: Period; now: Date; onCancel: () => void; onApply: (from: Date, to: Date) => void }) {
+  const today = startOfDay(now);
   const [month, setMonth] = useState(new Date(initial.to.getFullYear(), initial.to.getMonth(), 1));
   const [start, setStart] = useState<Date | null>(initial.from);
   const [end, setEnd] = useState<Date | null>(initial.to);
@@ -60,7 +60,31 @@ function RangeCalendar({ initial, onCancel, onApply }: { initial: Period; onCanc
   );
 }
 
-export function PeriodFilter({ period, onChange }: { period: Period; onChange: (period: Period) => void }) {
+export const periodDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** The same dashboard control for reports whose API only accepts named periods. */
+export function PeriodPresetFilter({ value, options, onChange }: { value: string; options: [string, string][]; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  return <div className="td-period" ref={ref}>
+    <button type="button" className="td-period-trigger" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+      <span className="td-period-icon"><Icon name="calendar" size={18} /></span>
+      <span className="td-period-copy"><strong>Filter Period</strong><small>{options.find(([id]) => id === value)?.[1]}</small></span>
+      <Icon name="chevron-down" size={16} />
+    </button>
+    {open && <div className="td-menu" role="menu">{options.map(([id, label]) => <button type="button" role="menuitemradio" aria-checked={id === value} className={id === value ? "is-selected" : ""} key={id} onClick={() => { onChange(id); setOpen(false); }}><span>{label}</span>{id === value && <Icon name="check" size={14} />}</button>)}</div>}
+  </div>;
+}
+
+export function PeriodFilter({ period, onChange, onClear, now = new Date() }: { period: Period | null; onChange: (period: Period) => void; onClear?: () => void; now?: Date }) {
   const [open, setOpen] = useState(false);
   const [calendar, setCalendar] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -80,28 +104,30 @@ export function PeriodFilter({ period, onChange }: { period: Period; onChange: (
     <div className="td-period" ref={ref}>
       <button type="button" className="td-period-trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen((o) => !o); setCalendar(false); }}>
         <span className="td-period-icon"><Icon name="calendar" size={18} /></span>
-        <span className="td-period-copy"><strong>Filter Period</strong><small>{periodRangeLabel(period)}</small></span>
+        <span className="td-period-copy"><strong>Filter Period</strong><small>{period ? periodRangeLabel(period) : "All time"}</small></span>
         <Icon name="chevron-down" size={16} />
       </button>
       {open && !calendar && (
         <div className="td-menu" role="menu">
+          {onClear && <button type="button" role="menuitemradio" aria-checked={!period} className={!period ? "is-selected" : ""} onClick={() => { onClear(); close(); }}><span>All time</span>{!period && <Icon name="check" size={14} />}</button>}
           {PERIOD_OPTIONS.map((option) => {
-            const resolved = resolvePeriod(option.id);
-            const selected = period.id === option.id;
+            const resolved = resolvePeriod(option.id, now);
+            const selected = period?.id === option.id;
             return (
               <button key={option.id} type="button" role="menuitemradio" aria-checked={selected} className={selected ? "is-selected" : ""} onClick={() => { onChange(resolved); close(); }}>
                 <span>{option.label}</span><small>{periodHint(resolved)}</small>{selected && <Icon name="check" size={14} />}
               </button>
             );
           })}
-          <button type="button" role="menuitem" className={period.id === "custom" ? "is-selected" : ""} onClick={() => setCalendar(true)}>
-            <span>Custom range...</span>{period.id === "custom" && <><small>{periodHint(period)}</small><Icon name="check" size={14} /></>}
+          <button type="button" role="menuitem" className={period?.id === "custom" ? "is-selected" : ""} onClick={() => setCalendar(true)}>
+            <span>Custom range...</span>{period?.id === "custom" && <><small>{periodHint(period)}</small><Icon name="check" size={14} /></>}
           </button>
         </div>
       )}
       {open && calendar && (
         <RangeCalendar
-          initial={period.id === "custom" ? period : { id: "custom", from: addDays(startOfDay(new Date()), -6), to: startOfDay(new Date()) }}
+          initial={period?.id === "custom" ? period : { id: "custom", from: addDays(startOfDay(now), -6), to: startOfDay(now) }}
+          now={now}
           onCancel={() => setCalendar(false)}
           onApply={(from, to) => { onChange({ id: "custom", from, to }); close(); }}
         />

@@ -1,6 +1,7 @@
 import { API_BASE_URL, baseApi } from "../../admin/api/baseApi";
 
 export type FoodType = "veg" | "non_veg" | "egg";
+export type RecommendedMapping = { restaurant_id: string; restaurant_menu_item_id: string; restaurant_name?: string; item_name?: string };
 
 /** A dish the admin recommends to restaurants (GET /admin/recommended-menu). */
 export type RecommendedItem = {
@@ -12,12 +13,13 @@ export type RecommendedItem = {
   imageUrl?: string;
   prepTime: number | null;
   active: boolean;
+  restaurants: RecommendedMapping[];
 };
 
 type Raw = Record<string, unknown>;
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
 
-/** A signed URL when the server sends one, otherwise the stored path on the API's own host. */
+/** Storage object keys need a signed URL; only resolve explicit API-served paths. */
 function imageOf(raw: Raw): string | undefined {
   const urls = Array.isArray(raw.img_urls) ? raw.img_urls : [];
   const direct = text(urls[0]) ?? text(raw.img_url) ?? text(raw.image_url);
@@ -25,6 +27,7 @@ function imageOf(raw: Raw): string | undefined {
   const path = text(raw.img_path);
   if (!path) return undefined;
   if (/^https?:/.test(path)) return path;
+  if (!path.startsWith("/")) return undefined;
   try {
     return new URL(path, API_BASE_URL).toString();
   } catch {
@@ -43,6 +46,14 @@ function normalize(raw: Raw): RecommendedItem {
     imageUrl: imageOf(raw),
     prepTime: typeof raw.preparation_time_minutes === "number" ? raw.preparation_time_minutes : null,
     active: raw.is_active !== false,
+    restaurants: Array.isArray(raw.restaurants) ? raw.restaurants.flatMap((value): RecommendedMapping[] => {
+      if (!value || typeof value !== "object") return [];
+      const mapping = value as Raw;
+      const restaurantId = text(mapping.restaurant_id), itemId = text(mapping.restaurant_menu_item_id);
+      if (!restaurantId || !itemId) return [];
+      const menuItem = mapping.restaurant_menu_item as Raw | null | undefined;
+      return [{ restaurant_id: restaurantId, restaurant_menu_item_id: itemId, restaurant_name: text(mapping.restaurant_name) ?? undefined, item_name: text(menuItem?.name) ?? undefined }];
+    }) : [],
   };
 }
 

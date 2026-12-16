@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { Icon } from "../../admin/components/Icon";
+import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
 import { PageFooter } from "../../admin/components/PageFooter";
 import { SectionActions, SectionSearch } from "../../admin/components/SectionActions";
 import { StatusSwitch } from "../../admin/components/StatusSwitch";
@@ -35,6 +36,7 @@ function CampaignList({ message, onEdit }: { message: string; onEdit: (campaign:
   const [phase, setPhase] = useState<Phase>("live");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [statusTarget, setStatusTarget] = useState<Campaign | null>(null);
 
   const term = search.trim().toLowerCase();
   const scoped = campaigns.filter((campaign) => !term || [campaign.headline, campaign.buttonText, campaign.stations].some((value) => value.toLowerCase().includes(term)));
@@ -77,7 +79,7 @@ function CampaignList({ message, onEdit }: { message: string; onEdit: (campaign:
                   <td className="td-muted">{dayMonth(campaign.start)} – {dayMonth(campaign.end)}</td>
                   <td><span className="td-mk-views"><span>{campaign.views == null ? "—" : campaign.views.toLocaleString("en-IN")}</span><small>views</small></span></td>
                   <td><span className="td-mk-views"><span>{campaign.orders == null ? "—" : campaign.orders.toLocaleString("en-IN")}</span><small>orders</small></span></td>
-                  <td><StatusSwitch checked={campaign.enabled} onLabel="On" offLabel="Off" label={`${campaign.enabled ? "Turn off" : "Turn on"} ${campaign.headline}`} onChange={(next) => setCampaignEnabled(campaign.id, next)} /></td>
+                  <td><StatusSwitch checked={campaign.enabled} onLabel="On" offLabel="Off" label={`${campaign.enabled ? "Turn off" : "Turn on"} ${campaign.headline}`} onChange={() => setStatusTarget(campaign)} /></td>
                   <td className="td-th-right"><button type="button" className="td-icon-btn" aria-label={`Edit ${campaign.headline}`} onClick={() => onEdit(campaign)}><Icon name="edit" size={14} /></button></td>
                 </tr>
               ))}
@@ -87,6 +89,7 @@ function CampaignList({ message, onEdit }: { message: string; onEdit: (campaign:
         </div>
         {filtered.length > 0 && <PageFooter page={current} totalPages={totalPages} total={filtered.length} pageSize={PAGE_SIZE} shown={rows.length} noun="campaigns" onChange={setPage} />}
       </div>
+      <ConfirmDialog open={!!statusTarget} tone={statusTarget?.enabled ? "danger" : "default"} title={`${statusTarget?.enabled ? "Turn off" : "Turn on"} campaign?`} message={<>Change the status of <strong>{statusTarget?.headline}</strong>?</>} confirmLabel={statusTarget?.enabled ? "Turn off" : "Turn on"} onCancel={() => setStatusTarget(null)} onConfirm={() => { if (statusTarget) setCampaignEnabled(statusTarget.id, !statusTarget.enabled); setStatusTarget(null); }} />
     </section>
   );
 }

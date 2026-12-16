@@ -54,7 +54,7 @@ export function PermissionMatrixEditor({
   disabled = false,
   canSetUpSections = false,
   title = "Access",
-  description = "Tick what everyone with this role can see and change.",
+  description = "Tick what this role can see and change.",
   compact = false,
 }: Props) {
   const [createPermission] = useCreatePermissionMutation();
@@ -113,7 +113,7 @@ export function PermissionMatrixEditor({
               const actions = value[row.resource];
               return (
                 <tr key={row.resource}>
-                  <td><span className="td-access-name"><Icon name={row.icon} size={15} />{row.label}</span></td>
+                  <td><span className="td-access-name"><Icon name={row.icon} size={19} />{row.label}</span></td>
                   {row.inDatabase || hasView(actions) || hasEdit(actions) ? (
                     <>
                       <td>

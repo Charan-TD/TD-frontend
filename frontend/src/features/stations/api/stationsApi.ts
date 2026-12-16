@@ -12,10 +12,12 @@ export type Station = {
   longitude?: number | string | null;
   /** Missing on older servers; a station is treated as active unless this is false. */
   status?: boolean | null;
+  note?: string | null;
+  rating?: number | string | null;
   created_at?: string | null;
 };
 
-/** Fields accepted by POST /stations (and, all optional, by PUT /stations/:id). */
+/** Fields accepted by POST /stations. */
 export type StationInput = {
   name: string;
   code: string;
@@ -25,6 +27,7 @@ export type StationInput = {
   longitude?: number;
   status?: boolean;
 };
+export type StationChanges = Partial<Omit<StationInput, "latitude" | "longitude">> & { latitude?: number | null; longitude?: number | null; note: string };
 
 type StationList = {
   stations: Station[];
@@ -90,8 +93,8 @@ export const stationsApi = baseApi.injectEndpoints({
       invalidatesTags: [{ type: "Station", id: "LIST" }],
     }),
 
-    updateStation: builder.mutation<Station, { id: string; changes: Partial<StationInput> }>({
-      query: ({ id, changes }) => ({ url: `/stations/${id}`, method: "PATCH", body: changes }),
+    updateStation: builder.mutation<Station, { id: string; changes: StationChanges }>({
+      query: ({ id, changes }) => ({ url: `/stations/${encodeURIComponent(id)}`, method: "PATCH", body: changes }),
       transformResponse: (response: StationResponse) => response.data,
       invalidatesTags: (_result, _error, { id }) => [
         { type: "Station", id },

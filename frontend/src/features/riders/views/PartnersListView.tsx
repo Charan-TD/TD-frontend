@@ -8,6 +8,7 @@ import { PageFooter } from "../../admin/components/PageFooter";
 import { SectionActions, SectionSearch } from "../../admin/components/SectionActions";
 import { SkeletonTable } from "../../admin/components/Skeleton";
 import { StatusSwitch } from "../../admin/components/StatusSwitch";
+import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
 import { StatusTabs } from "../../admin/components/StatusTabs";
 import { TransientSuccessMessage } from "../../admin/components/TransientSuccessMessage";
 import { errorMessage } from "../../admin/views/approvalShared";
@@ -29,7 +30,6 @@ type Row = {
   station: string;
   platforms: string;
   shift: string;
-  rating: string;
   active: boolean;
   /** Pending partners are reviewed on the Approvals page instead. */
   pending: boolean;
@@ -49,7 +49,6 @@ const riderRow = (rider: Rider): Row => ({
   station: "—",
   platforms: "",
   shift: "",
-  rating: "—",
   active: statusOf(rider) === "ACTIVE",
   pending: statusOf(rider) === "PENDING",
 });
@@ -66,13 +65,14 @@ export function PartnersListView({ kind, onReview }: { kind: "rider" | "handler"
   const [page, setPage] = useState(1);
   const [adding, setAdding] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [statusTarget, setStatusTarget] = useState<Row | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const all: Row[] = handlers
     ? handlerData.map((handler) => ({
         key: handler.id, name: handler.name, code: handler.id, mobile: spaced(handler.mobile), vehicleNumber: "", station: handler.station,
-        platforms: handler.platforms, shift: handler.shift, rating: "", active: handler.status === "active", pending: handler.status === "pending",
+        platforms: handler.platforms, shift: handler.shift, active: handler.status === "active", pending: handler.status === "pending",
       }))
     : (ridersQuery.data ?? []).map(riderRow);
   const pendingCount = all.filter((row) => row.pending).length;
@@ -135,7 +135,7 @@ export function PartnersListView({ kind, onReview }: { kind: "rider" | "handler"
             tabs={[{ id: "all", label: `All ${noun}s`, count: counts.all }, { id: "active", label: "Active", count: counts.active }, { id: "inactive", label: "Inactive", count: counts.inactive }]} />
         </div>
 
-        {loading && <SkeletonTable columns={handlers ? ["Handler", "Mobile", "Station · Platforms", "Shift", "Status"] : ["Rider", "Mobile", "Vehicle number", "Station", "Rating", "Status"]} />}
+        {loading && <SkeletonTable columns={handlers ? ["Handler", "Mobile", "Station · Platforms", "Shift", "Status", "Actions"] : ["Rider", "Mobile", "Vehicle number", "Station", "Status", "Actions"]} />}
 
         {!loading && (
           <>
@@ -144,7 +144,7 @@ export function PartnersListView({ kind, onReview }: { kind: "rider" | "handler"
                 <thead>
                   <tr>
                     <th>{handlers ? "Handler" : "Rider"}</th><th>Mobile</th>
-                    {handlers ? <><th>Station · Platforms</th><th>Shift</th></> : <><th>Vehicle number</th><th>Station</th><th>Rating</th></>}
+                    {handlers ? <><th>Station · Platforms</th><th>Shift</th></> : <><th>Vehicle number</th><th>Station</th></>}
                     <th>Status</th><th><span className="td-sr">Actions</span></th>
                   </tr>
                 </thead>
@@ -156,9 +156,9 @@ export function PartnersListView({ kind, onReview }: { kind: "rider" | "handler"
                       {handlers ? (
                         <><td><div className="td-contact"><span>{row.station}</span><small>{row.platforms}</small></div></td><td className="td-muted">{row.shift}</td></>
                       ) : (
-                        <><td className="td-muted">{row.vehicleNumber}</td><td className="td-muted">{row.station}</td><td className={row.rating === "—" ? "td-faint" : undefined}>{row.rating === "—" ? "—" : `★ ${row.rating}`}</td></>
+                        <><td className="td-muted">{row.vehicleNumber}</td><td className="td-muted">{row.station}</td></>
                       )}
-                      <td><StatusSwitch checked={row.active} onLabel="On" offLabel="Off" label={`${row.active ? "Turn off" : "Turn on"} ${row.name}`} disabled={busyKey === row.key} onChange={() => void toggle(row)} /></td>
+                      <td><StatusSwitch checked={row.active} onLabel="On" offLabel="Off" label={`${row.active ? "Turn off" : "Turn on"} ${row.name}`} disabled={busyKey === row.key} onChange={() => setStatusTarget(row)} /></td>
                       <td className="td-th-right"><button type="button" className="td-icon-btn" aria-label={`Edit ${row.name}`} disabled data-tooltip={`Editing ${noun}s isn't available yet.`}><Icon name="edit" size={14} /></button></td>
                     </tr>
                   ))}
@@ -172,6 +172,7 @@ export function PartnersListView({ kind, onReview }: { kind: "rider" | "handler"
       </div>
 
       {adding && <AddPartnerPanel kind={kind} onClose={() => setAdding(false)} onSaved={(name) => { setAdding(false); setMessage(`${name} was added.`); }} />}
+      <ConfirmDialog open={!!statusTarget} tone={statusTarget?.active ? "danger" : "default"} title={`${statusTarget?.active ? "Deactivate" : "Activate"} ${noun}?`} message={<>Change <strong>{statusTarget?.name}</strong> to {statusTarget?.active ? "inactive" : "active"}?</>} confirmLabel={statusTarget?.active ? "Deactivate" : "Activate"} busy={!!busyKey} busyLabel="Saving…" onCancel={() => setStatusTarget(null)} onConfirm={() => { if (statusTarget) void toggle(statusTarget).then(() => setStatusTarget(null)); }} />
     </section>
   );
 }

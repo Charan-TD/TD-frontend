@@ -122,6 +122,7 @@ export function useAssignRoleViewModel(
     isLoading: isEmployeesLoading,
     isFetching: isEmployeesFetching,
     error: employeesError,
+    refetch: refetchEmployees,
   } = useGetEmployeesQuery({
     all: true,
     includeRoleMetadata:
@@ -364,6 +365,7 @@ export function useAssignRoleViewModel(
 
   return {
     employees,
+    refetchEmployees,
     roles,
     permissions,
 

@@ -17,6 +17,7 @@ type Props = {
     elevated?: boolean;
     widthVariant?: "default" | "wide";
     closeDisabled?: boolean;
+    className?: string;
     /** Replaces the title block (e.g. an avatar and account details). */
     header?: ReactNode;
 };
@@ -39,6 +40,7 @@ export function SidePanel({
     elevated = false,
     widthVariant = "default",
     closeDisabled = false,
+    className,
     header,
 }: Props) {
     if (!open) return null;
@@ -55,7 +57,7 @@ export function SidePanel({
             onMouseDown={handleBackdropClose}
         >
             <aside
-                className={`side-panel ${widthVariant === "wide" ? "side-panel--wide" : ""}`}
+                className={`side-panel ${widthVariant === "wide" ? "side-panel--wide" : ""} ${className ?? ""}`}
                 role="dialog"
                 aria-modal="true"
                 aria-label={title}

@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 
 import { Icon } from "../../admin/components/Icon";
+import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
 import { PageFooter } from "../../admin/components/PageFooter";
 import { SectionActions, SectionSearch } from "../../admin/components/SectionActions";
 import { SidePanel } from "../../admin/components/SidePanel";
@@ -18,6 +19,7 @@ import {
   useUpdateStationMutation,
   type Station,
   type StationInput,
+  type StationChanges,
 } from "../api/stationsApi";
 
 type Props = {
@@ -144,6 +146,10 @@ function StationList({ canInsert, canUpdate }: Props) {
   const [savedMessage, setSavedMessage] = useState("");
   const [actionError, setActionError] = useState("");
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [statusStation, setStatusStation] = useState<Station | null>(null);
+  const [confirmFormStatus, setConfirmFormStatus] = useState(false);
+  const [note, setNote] = useState("");
+  const [noteError, setNoteError] = useState("");
 
   const saving = isCreating || isUpdating;
   const errors = validate(values);
@@ -162,14 +168,13 @@ function StationList({ canInsert, canUpdate }: Props) {
   const changes = useMemo(() => {
     if (!editing) return {};
     const original = toForm(editing);
-    const diff: Partial<StationInput> = {};
+    const diff: Partial<Omit<StationChanges, "note">> = {};
     if (values.name.trim() !== original.name) diff.name = values.name.trim();
     if (values.code.trim().toUpperCase() !== original.code.toUpperCase()) diff.code = values.code.trim().toUpperCase();
     if (values.city.trim() !== original.city) diff.city = values.city.trim();
     if (values.state.trim() !== original.state) diff.state = values.state.trim();
-    // The API can set coordinates but not clear them, so an emptied box is ignored.
-    if (values.latitude.trim() && Number(values.latitude) !== Number(original.latitude)) diff.latitude = Number(values.latitude);
-    if (values.longitude.trim() && Number(values.longitude) !== Number(original.longitude)) diff.longitude = Number(values.longitude);
+    if (values.latitude.trim() !== original.latitude.trim() && (values.latitude.trim() === "" || Number(values.latitude) !== Number(original.latitude))) diff.latitude = values.latitude.trim() ? Number(values.latitude) : null;
+    if (values.longitude.trim() !== original.longitude.trim() && (values.longitude.trim() === "" || Number(values.longitude) !== Number(original.longitude))) diff.longitude = values.longitude.trim() ? Number(values.longitude) : null;
     if (values.status !== original.status) diff.status = values.status === "active";
     return diff;
   }, [editing, values]);
@@ -179,6 +184,8 @@ function StationList({ canInsert, canUpdate }: Props) {
     setValues(emptyForm);
     setShowErrors(false);
     setFormError("");
+    setNote("");
+    setNoteError("");
     setPanelOpen(true);
   };
 
@@ -187,6 +194,8 @@ function StationList({ canInsert, canUpdate }: Props) {
     setValues(toForm(station));
     setShowErrors(false);
     setFormError("");
+    setNote("");
+    setNoteError("");
     setPanelOpen(true);
   };
 
@@ -213,10 +222,12 @@ function StationList({ canInsert, canUpdate }: Props) {
     [Boolean(editing) && Object.keys(changes).length === 0, "Change a field to save"],
   );
 
-  const submit = async () => {
+  const submit = async (confirmed = false) => {
     setShowErrors(true);
     setFormError("");
     if (hasErrors) return;
+    if ((editing || values.status === "inactive") && !note.trim()) { setNoteError("Enter a note for this update."); return; }
+    if (!confirmed && (editing ? changes.status !== undefined : values.status === "inactive")) { setConfirmFormStatus(true); return; }
 
     const payload: StationInput = {
       name: values.name.trim(),
@@ -229,30 +240,39 @@ function StationList({ canInsert, canUpdate }: Props) {
 
     try {
       if (editing) {
-        await updateStation({ id: editing.id, changes }).unwrap();
+        await updateStation({ id: editing.id, changes: { ...changes, note: note.trim() } }).unwrap();
         setSavedMessage(`${payload.name} was updated.`);
       } else {
         const created = await createStation(payload).unwrap();
         // The create call has no status field: stations start active, so an inactive one is switched off after.
         if (values.status === "inactive") {
-          await updateStation({ id: created.id, changes: { status: false } }).unwrap();
+          try {
+            await updateStation({ id: created.id, changes: { status: false, note: note.trim() } }).unwrap();
+          } catch (error) {
+            setEditing(created);
+            setFormError(errorText(error, "The station was added, but could not be turned off. Try saving again."));
+            return;
+          }
         }
         setSavedMessage(`${payload.name} was added.`);
       }
       setPanelOpen(false);
     } catch (error) {
       setFormError(errorText(error, "The station could not be saved. Try again."));
+    } finally {
+      setConfirmFormStatus(false);
     }
   };
 
-  const toggleStatus = async (station: Station) => {
+  const toggleStatus = async (station: Station, statusNote: string) => {
     const activate = !isStationActive(station);
     setActionError("");
     setSavedMessage("");
     setTogglingId(station.id);
     try {
-      await updateStation({ id: station.id, changes: { status: activate } }).unwrap();
+      await updateStation({ id: station.id, changes: { status: activate, note: statusNote } }).unwrap();
       setSavedMessage(`${station.name} is now ${activate ? "active" : "inactive"}.`);
+      setStatusStation(null);
     } catch (error) {
       setActionError(errorText(error, "The station status could not be changed."));
     } finally {
@@ -260,7 +280,7 @@ function StationList({ canInsert, canUpdate }: Props) {
     }
   };
 
-  const columns = ["Station", "City · State", "Restaurants", "Added", "Status"];
+  const columns = ["Station", "City · State", "Restaurants", "Rating", "Added", "Status"];
 
   return (
     <section className="td-page">
@@ -281,7 +301,7 @@ function StationList({ canInsert, canUpdate }: Props) {
             tabs={[{ id: "all", label: "All stations", count: counts.all }, { id: "active", label: "Active", count: counts.active }, { id: "inactive", label: "Inactive", count: counts.inactive }]} />
         </div>
 
-        {isLoading && !isError && <SkeletonTable columns={columns} />}
+        {isLoading && !isError && <SkeletonTable columns={[...columns, "Actions"]} />}
 
         {!isLoading && !isError && (
           <>
@@ -298,15 +318,16 @@ function StationList({ canInsert, canUpdate }: Props) {
                     const active = isStationActive(station);
                     return (
                       <tr key={station.id}>
-                        <td><div className="td-st-name"><span className="td-st-code">{initials(station)}</span>{station.name}</div></td>
+                        <td><div className="td-st-name"><span className="td-st-code">{initials(station)}</span><span className="td-st-name-copy"><span>{station.name}</span>{!active && station.note?.trim() && <small className="td-st-reason">Reason: {station.note.trim()}</small>}</span></div></td>
                         <td><div className="td-contact"><span>{station.city ?? "—"}</span><small>{station.state ?? ""}</small></div></td>
                         {/* The station API does not return how many restaurants are linked. */}
                         <td className="td-faint">—</td>
+                        <td>{station.rating == null || String(station.rating).trim() === "" ? "—" : station.rating}</td>
                         <td className="td-muted">{formatDate(station.created_at)}</td>
                         <td>
                           <StatusSwitch checked={active} onLabel="On" offLabel="Off" label={`${active ? "Turn off" : "Turn on"} ${station.name}`}
                             disabled={!canUpdate || togglingId === station.id} tooltip={!canUpdate ? noAccess("change station status") : undefined} tooltipKind={!canUpdate ? "access" : undefined}
-                            onChange={() => void toggleStatus(station)} />
+                            onChange={() => { setNote(""); setNoteError(""); setActionError(""); setStatusStation(station); }} />
                         </td>
                         <td className="td-th-right">
                           <button type="button" className="td-icon-btn" aria-label={`Edit ${station.name}`} onClick={() => openEdit(station)} disabled={!canUpdate}
@@ -365,9 +386,23 @@ function StationList({ canInsert, canUpdate }: Props) {
               onChange={(next) => setValues((currentValues) => ({ ...currentValues, status: next ? "active" : "inactive" }))} />
           </div>
 
+          {(editing || values.status === "inactive") && <Field label="Note" error={noteError} hint="Explain the reason for this update."><textarea rows={3} value={note} maxLength={1000} disabled={saving} onChange={(event) => { setNote(event.target.value); setNoteError(""); }} /></Field>}
+
           <StationLocationPicker latitude={values.latitude} longitude={values.longitude} onChange={applyLocation} disabled={saving} />
         </div>
       </SidePanel>
+      <ConfirmDialog open={confirmFormStatus} tone={values.status === "inactive" ? "danger" : "default"} title={`${values.status === "active" ? "Turn on" : "Turn off"} station?`} message={<>Save <strong>{values.name}</strong> as {values.status}? Any other station changes will also be saved.</>} confirmLabel="Save changes" busy={saving} busyLabel="Saving…" onCancel={() => setConfirmFormStatus(false)} onConfirm={() => void submit(true)} />
+      <ConfirmDialog open={!!statusStation} title={statusStation && isStationActive(statusStation) ? "Turn off station?" : "Turn on station?"} confirmLabel={statusStation && isStationActive(statusStation) ? "Turn off" : "Turn on"} busy={!!togglingId} busyLabel="Saving…"
+        message={<div className={statusStation && !isStationActive(statusStation) ? "td-user-reactivation" : undefined}>
+          {statusStation && !isStationActive(statusStation) ? <>
+            <p className="td-user-reactivation-intro">Review why <strong>{statusStation.name}</strong> was turned off before activating it.</p>
+            <div className="td-user-block-reason"><span className="td-user-block-reason-label">Reason for deactivation</span><p>{statusStation.note?.trim() || "No deactivation reason is available."}</p></div>
+          </> : <p>Enter a note for turning off {statusStation?.name}.</p>}
+          <label className="approval-confirm-reason">{statusStation && !isStationActive(statusStation) ? "Reason for activation" : "Reason for deactivation"}<textarea rows={3} value={note} maxLength={1000} disabled={!!togglingId} placeholder={statusStation && !isStationActive(statusStation) ? "Explain why this station is being activated" : undefined} onChange={(event) => { setNote(event.target.value); setNoteError(""); }} /></label>
+          {noteError && <div className="api-state api-state--error" role="alert">{noteError}</div>}{actionError && <div className="api-state api-state--error" role="alert">{actionError}</div>}
+        </div>}
+        onConfirm={() => { if (!note.trim()) { setNoteError("Enter a note for this update."); return; } if (statusStation) void toggleStatus(statusStation, note.trim()); }}
+        onCancel={() => { setStatusStation(null); setNoteError(""); setActionError(""); }} />
     </section>
   );
 }

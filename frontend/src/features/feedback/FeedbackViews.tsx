@@ -122,7 +122,7 @@ export function ReviewsView() {
       </div>
 
       {replying && <ReplyPanel key={replying.id} title="Reply to review" subtitle={`${replying.customer} · ${replying.order}`} quote={replying.text} stars={replying.rating} onClose={() => setReplying(null)}
-        onSend={(text) => { replyToReview(replying.id, text); setReplying(null); setMessage(`Your reply to ${replying.customer} was saved.`); }} />}
+        onSend={(text) => { replyToReview(replying.id, text); setReplying(null); setMessage(`Sample reply to ${replying.customer} saved for this session.`); }} />}
     </section>
   );
 }

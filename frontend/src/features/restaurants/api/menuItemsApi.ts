@@ -132,8 +132,13 @@ export const menuItemsApi = baseApi.injectEndpoints({
         if (filtered.error) return { error: filtered.error };
 
         const firstPage = readPage(filtered.data);
-        let rows = mine(firstPage.items);
         let scanned = firstPage.items;
+        for (let page = 2; page <= firstPage.totalPages; page += 1) {
+          const result = await fetchPage(page, true);
+          if (result.error) return { error: result.error };
+          scanned = scanned.concat(readPage(result.data).items);
+        }
+        let rows = mine(scanned);
 
         if (rows.length === 0) {
           // Nothing matched: scan the unfiltered list.

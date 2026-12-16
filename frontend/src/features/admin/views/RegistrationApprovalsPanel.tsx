@@ -6,7 +6,7 @@ import { LocationMap } from "../components/LocationMap";
 import { InitialsAvatar } from "../components/InitialsAvatar";
 import { PageFooter } from "../components/PageFooter";
 import { RestaurantDetailsView } from "./RestaurantDetailsView";
-import { SkeletonTable } from "../components/Skeleton";
+import { SkeletonApprovalCards } from "../components/Skeleton";
 import { TransientSuccessMessage } from "../components/TransientSuccessMessage";
 import { formatStatusLabel } from "../models/formatStatusLabel";
 import {
@@ -334,7 +334,7 @@ export function RegistrationApprovalsPanel({ filter, search, onReviewChange }: {
         </div>
       )}
 
-      {isLoading && <SkeletonTable columns={["Restaurant", "Owner", "Phone", "Documents"]} />}
+      {isLoading && <SkeletonApprovalCards />}
 
       {!isLoading && !isError && matching.length === 0 && (
         <div className="api-state">{term ? `No applications match "${search.trim()}".` : `No ${filter} applications.`}</div>

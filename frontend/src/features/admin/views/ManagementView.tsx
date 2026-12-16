@@ -16,6 +16,8 @@ import { SectionSearch } from "../components/SectionActions";
 import { PageFooter } from "../components/PageFooter";
 import { InitialsAvatar } from "../components/InitialsAvatar";
 import { StatusSwitch } from "../components/StatusSwitch";
+import { useGetUserQuery } from "../api/usersApi";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { SkeletonTable } from "../components/Skeleton";
 import { noAccess } from "../models/disabledReason";
 
@@ -27,7 +29,6 @@ import {
 
 import type { Restaurant } from "../../restaurants/api/restaurantsApi";
 import { RestaurantListView } from "./RestaurantListView";
-import { RestaurantPerformanceView } from "./RestaurantPerformanceView";
 import { RecommendedMenuView } from "./RecommendedMenuView";
 import { RestaurantApprovalsView } from "./RestaurantApprovalsView";
 import { RestaurantDetailsView } from "./RestaurantDetailsView";
@@ -35,12 +36,9 @@ import { OrdersView } from "../../orders/views/OrdersView";
 import { GroupOrdersView } from "../../orders/views/GroupOrdersView";
 import { DeliveryPartnersView } from "../../riders/views/DeliveryPartnersView";
 import { StationsView } from "../../stations/views/StationsView";
-import { StationPerformanceView } from "../../stations/views/StationPerformanceView";
-import { OperationsAnalyticsView, OrdersAnalyticsView, SalesAnalyticsView, UsersAnalyticsView } from "../../analytics/views/AnalyticsViews";
-import { FeedbackComplaintsView } from "../../feedback/FeedbackViews";
-import { RatingsView } from "../../feedback/RatingsView";
+import { OperationsAnalyticsView, OrdersAnalyticsView, UsersAnalyticsView } from "../../analytics/views/AnalyticsViews";
+import { RestaurantReport, SalesReport, StationReport } from "../../analytics/views/LiveAnalyticsViews";
 import { ReplyModerationView } from "../../feedback/ReplyModerationView";
-import { QtyTypesView } from "../../restaurants/views/QtyTypesView";
 import { CampaignsView } from "../../marketing/views/CampaignsView";
 import { MarketingPerformanceView } from "../../marketing/views/MarketingPerformanceView";
 import { OffersView } from "../../marketing/views/OffersView";
@@ -54,6 +52,9 @@ type Props = {
   onSelectSubsection: (subsection: string) => void;
   /** Whether the signed-in person may block / unblock users. */
   canUpdateUsers: boolean;
+  canReadComplaints: boolean;
+  canReplyComplaints: boolean;
+  canModerateReplies: boolean;
   /** What the signed-in person may do with stations. */
   stationAccess: { insert: boolean; update: boolean };
   /** Whether the signed-in person may add restaurant categories. */
@@ -61,10 +62,6 @@ type Props = {
   canBlockRestaurants: boolean;
   canUnblockRestaurants: boolean;
   canAssignGroupOrders: boolean;
-  /** Whether the signed-in person may approve or reject restaurant replies to reviews. */
-  canModerateReplies: boolean;
-  /** Whether the signed-in person may add, edit or delete shared quantity types. */
-  canEditQtyTypes: boolean;
 };
 
 export function ManagementView({
@@ -75,13 +72,14 @@ export function ManagementView({
   selectedSubsection,
   onSelectSubsection,
   canUpdateUsers,
+  canReadComplaints,
+  canReplyComplaints,
+  canModerateReplies,
   stationAccess,
   canAddRestaurantCategory,
   canBlockRestaurants,
   canUnblockRestaurants,
   canAssignGroupOrders,
-  canModerateReplies,
-  canEditQtyTypes,
 }: Props) {
   const section =
     selectedSubsection.split("-")[0] || "users";
@@ -92,6 +90,8 @@ export function ManagementView({
         onSelectSubsection={onSelectSubsection}
         subsection={selectedSubsection as UserWorkspaceMap}
         canUpdateUsers={canUpdateUsers}
+        canReadComplaints={canReadComplaints}
+        canReplyComplaints={canReplyComplaints}
       />
     );
   }
@@ -115,7 +115,6 @@ export function ManagementView({
         canAddCategory={canAddRestaurantCategory}
         canBlockRestaurants={canBlockRestaurants}
         canUnblockRestaurants={canUnblockRestaurants}
-        canEditQtyTypes={canEditQtyTypes}
       />
     );
   }
@@ -145,9 +144,7 @@ export function ManagementView({
   }
 
   if (section === "feedback") {
-    if (selectedSubsection === "feedback-replies" || selectedSubsection === "feedback-reviews") return <ReplyModerationView canModerate={canModerateReplies} />;
-    if (selectedSubsection === "feedback-ratings") return <RatingsView />;
-    return selectedSubsection === "feedback-complaints" ? <FeedbackComplaintsView /> : <ReplyModerationView canModerate={canModerateReplies} />;
+    return selectedSubsection === "feedback-complaints" ? <ComplaintsView key="feedback-complaints" canRead={canReadComplaints} canReply={canReplyComplaints} initialKind="restaurant" /> : <ReplyModerationView canModerate={canModerateReplies} />;
   }
 
   if (section === "marketing") {
@@ -162,6 +159,7 @@ export function ManagementView({
     return (
       <ReportsWorkspace
         subsection={selectedSubsection}
+        canReadRestaurants={canReadComplaints}
       />
     );
   }
@@ -185,13 +183,17 @@ type UserWorkspaceMap =
 function UsersWorkspace({
   subsection,
   canUpdateUsers,
+  canReadComplaints,
+  canReplyComplaints,
   onSelectSubsection,
 }: {
   onSelectSubsection: (subsection: string) => void;
   subsection: UserWorkspaceMap;
   canUpdateUsers: boolean;
+  canReadComplaints: boolean;
+  canReplyComplaints: boolean;
 }) {
-  if (subsection === "users-complaints") return <ComplaintsView />;
+  if (subsection === "users-complaints") return <ComplaintsView canRead={canReadComplaints} canReply={canReplyComplaints} />;
   if (subsection === "users-activity") return <UserActivityView />;
 
   return (
@@ -201,6 +203,14 @@ function UsersWorkspace({
       canUpdateUsers={canUpdateUsers}
     />
   );
+}
+
+function UserReasonLabel({ user }: { user: CustomerUser }) {
+  const blocked = isUserBlocked(user);
+  const listReason = user.reason?.trim() || user.status_reason?.trim();
+  const details = useGetUserQuery(user.id, { skip: !blocked || !!listReason || !user.id });
+  const reason = listReason || details.currentData?.reason?.trim() || details.currentData?.status_reason?.trim();
+  return blocked && reason ? <span className="td-st-reason">Reason: {reason}</span> : null;
 }
 
 function UsersTable({
@@ -217,6 +227,17 @@ function UsersTable({
 
   const [userFilter, setUserFilter] = useState<"all" | "active" | "blocked">(blockedOnly ? "blocked" : "all");
   const vm = useUsersViewModel(userFilter);
+  const [blockingUser, setBlockingUser] = useState<CustomerUser | null>(null);
+  const [blockReason, setBlockReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
+  const activating = !!blockingUser && isUserBlocked(blockingUser);
+  const blockDetails = useGetUserQuery(blockingUser?.id ?? "", { skip: !activating || !blockingUser?.id, refetchOnMountOrArgChange: true });
+  const previousReason = blockDetails.currentData?.reason || blockDetails.currentData?.status_reason || blockingUser?.reason || blockingUser?.status_reason;
+  const changeStatus = (user: CustomerUser) => {
+    setReasonError("");
+    setBlockReason("");
+    setBlockingUser(user);
+  };
 
   const joined = (value: string | null | undefined) => {
     const date = value ? new Date(value) : null;
@@ -265,7 +286,7 @@ function UsersTable({
                       <td>
                         <div className="td-member">
                           <InitialsAvatar name={user.full_name} imageUrl={user.profile_image_url} size={36} />
-                          <span><strong>{user.full_name ?? "Unnamed user"}</strong><small>{joined(user.created_at) ?? `ID ${user.customer_id || user.id}`}</small></span>
+                          <span><strong>{user.full_name ?? "Unnamed user"}</strong><small>{joined(user.created_at) ?? `ID ${user.customer_id || user.id}`}</small><UserReasonLabel user={user} /></span>
                         </div>
                       </td>
                       <td className="td-muted">{user.phone ?? "-"}</td>
@@ -279,7 +300,7 @@ function UsersTable({
                           disabled={!canUpdateUsers || vm.isUpdating}
                           tooltip={!canUpdateUsers ? blockUserHint(user) : vm.isUpdating ? "Please wait, another user's status is being updated" : undefined}
                           tooltipKind={canUpdateUsers ? undefined : "access"}
-                          onChange={() => vm.toggleBlock(user)}
+                          onChange={() => changeStatus(user)}
                         />
                       </td>
                     </tr>
@@ -301,7 +322,7 @@ function UsersTable({
             vm.setSelectedUser(null)
           }
           onToggleBlock={() =>
-            vm.toggleBlock(vm.selectedUser!)
+            changeStatus(vm.selectedUser!)
           }
           onViewActivity={() => { setActivityFocus(vm.selectedUser!.id); onSelectSubsection("users-activity"); }}
           onViewAllOrders={() => onSelectSubsection("orders-all")}
@@ -310,6 +331,15 @@ function UsersTable({
           successMessage={vm.successMessage}
         />
       )}
+      <ConfirmDialog open={!!blockingUser} title={activating ? "Activate user?" : "Block user?"} tone={activating ? "default" : "danger"} confirmLabel={activating ? "Activate user" : "Block user"} busyLabel="Saving…" busy={vm.isUpdating}
+        message={<div className={activating ? "td-user-reactivation" : undefined}>
+          {activating && <><p className="td-user-reactivation-intro">Review why <strong>{blockingUser?.full_name || "this user"}</strong> was blocked before restoring access.</p><div className="td-user-block-reason"><span className="td-user-block-reason-label">Reason for blocking</span><p>{blockDetails.isFetching ? "Loading block reason…" : previousReason || (blockDetails.isError ? "Unable to load the block reason." : "No block reason is available.")}</p>{blockDetails.isError && <button type="button" className="td-link-button" onClick={() => void blockDetails.refetch()}>Retry</button>}</div></>}
+          {!activating && <p>Enter the reason for blocking {blockingUser?.full_name || "this user"}.</p>}
+          <label className="approval-confirm-reason">{activating ? "Reason for activation" : "Reason"}<textarea rows={3} value={blockReason} maxLength={500} placeholder={activating ? "Explain why this user is being reactivated" : undefined} onChange={(event) => { setBlockReason(event.target.value); setReasonError(""); }} /></label>
+          {reasonError && <div className="api-state api-state--error" role="alert">{reasonError}</div>}{vm.errorMessage && <div className="api-state api-state--error" role="alert">{vm.errorMessage}</div>}
+        </div>}
+        onConfirm={() => { if (activating && (blockDetails.isFetching || (blockDetails.isError && !previousReason))) { setReasonError("Load the block reason before activating this user."); return; } if (!blockReason.trim()) { setReasonError(`Enter a reason for ${activating ? "activating" : "blocking"} this user.`); return; } if (blockingUser) void vm.toggleBlock(blockingUser, blockReason.trim()).then((ok) => { if (ok) setBlockingUser(null); }); }}
+        onCancel={() => setBlockingUser(null)} />
     </section>
   );
 }
@@ -320,14 +350,15 @@ function MarketingWorkspace({ subsection }: { subsection: string }) {
   return <OffersView />;
 }
 
-function ReportsWorkspace({ subsection }: { subsection: string }) {
+function ReportsWorkspace({ subsection, canReadRestaurants }: { subsection: string; canReadRestaurants: boolean }) {
   if (subsection === "reports-orders") return <OrdersAnalyticsView />;
   if (subsection === "reports-users") return <UsersAnalyticsView />;
   if (subsection === "reports-operations") return <OperationsAnalyticsView />;
-  if (subsection === "reports-restaurants") return <RestaurantPerformanceView />;
-  if (subsection === "reports-stations") return <StationPerformanceView />;
   if (subsection === "reports-marketing") return <MarketingPerformanceView />;
-  return <SalesAnalyticsView />;
+  if (!canReadRestaurants) return <div className="api-state" role="alert">You need restaurant read permission to view this report.</div>;
+  if (subsection === "reports-restaurants") return <RestaurantReport />;
+  if (subsection === "reports-stations") return <StationReport />;
+  return <SalesReport />;
 }
 
 function RestaurantWorkspace({
@@ -336,14 +367,12 @@ function RestaurantWorkspace({
   canAddCategory,
   canBlockRestaurants,
   canUnblockRestaurants,
-  canEditQtyTypes,
 }: {
   subsection: string;
   onSelectSubsection: (subsection: string) => void;
   canAddCategory: boolean;
   canBlockRestaurants: boolean;
   canUnblockRestaurants: boolean;
-  canEditQtyTypes: boolean;
 }) {
   const [selectedRestaurant, setSelectedRestaurant] =
     useState<Restaurant | null>(null);
@@ -360,10 +389,6 @@ function RestaurantWorkspace({
 
   if (subsection === "restaurants-menu") {
     return <RecommendedMenuView canAddCategory={canAddCategory} />;
-  }
-
-  if (subsection === "restaurants-qty") {
-    return <QtyTypesView canEdit={canEditQtyTypes} />;
   }
 
   if (selectedRestaurant) {

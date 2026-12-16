@@ -12,11 +12,13 @@ type Props = {
   onReasonChange?: (value: string) => void;
   error?: string | null;
   busy?: boolean;
+  confirmLabel?: string;
+  busyLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 };
 
-export function ApprovalDialog({ open, action, title, description, details = [], reason = "", onReasonChange, error, busy = false, onConfirm, onCancel }: Props) {
+export function ApprovalDialog({ open, action, title, description, details = [], reason = "", onReasonChange, error, busy = false, confirmLabel, busyLabel, onConfirm, onCancel }: Props) {
   const id = useId();
   useEffect(() => {
     if (!open) return;
@@ -34,7 +36,7 @@ export function ApprovalDialog({ open, action, title, description, details = [],
       {details.length > 0 && <dl className="approval-confirm-details">{details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {rejecting && <label className="approval-confirm-reason" htmlFor={`${id}-reason`}>Reason for rejection<textarea id={`${id}-reason`} rows={3} value={reason} onChange={(event) => onReasonChange?.(event.target.value)} placeholder="Explain what needs to be corrected" disabled={busy} autoFocus /></label>}
       {error && <div className="api-state api-state--error" role="alert">{error}</div>}
-      <div className="approval-confirm-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onCancel}>Cancel</button><button type="button" className="primary-button" disabled={busy || (rejecting && !reason.trim())} onClick={onConfirm}>{busy ? (rejecting ? "Rejecting..." : "Approving...") : (rejecting ? "Reject" : "Approve")}</button></div>
+      <div className="approval-confirm-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onCancel}>Cancel</button><button type="button" className="primary-button" disabled={busy || (rejecting && !reason.trim())} onClick={onConfirm}>{busy ? (busyLabel ?? (rejecting ? "Rejecting..." : "Approving...")) : (confirmLabel ?? (rejecting ? "Reject" : "Approve"))}</button></div>
     </div>
   </div>;
 }

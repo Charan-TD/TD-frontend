@@ -1,5 +1,6 @@
 export type { FoodType } from "../../restaurants/api/recommendedMenuApi";
 import type { FoodType } from "../../restaurants/api/recommendedMenuApi";
+import type { RecommendedMapping } from "../../restaurants/api/recommendedMenuApi";
 
 /** A category as the menu view uses it (mapped from the admin categories API). */
 export type MenuCategory = {
@@ -18,6 +19,7 @@ export type MenuItem = {
   foodType: FoodType;
   imageUrl?: string;
   prepTime: number | null;
+  restaurants: RecommendedMapping[];
 };
 
 export const foodTypeLabel: Record<FoodType, string> = { veg: "Veg", non_veg: "Non-veg", egg: "Egg" };

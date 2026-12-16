@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PortalSection } from "../models/portal";
 import { Icon } from "../components/Icon";
+import { Skeleton } from "../components/Skeleton";
 import { RevenueChart, OrdersChart, type OrderBucket } from "../components/DashboardCharts";
 import { formatStamp } from "../components/useNotifications";
 import { orderStatusTone } from "../models/orderStatusTone";
 import { PeriodFilter } from "../components/PeriodFilter";
-import { addDays, inPeriod, ordinalDate, periodRangeLabel, periodShortRange, resolvePeriod, sameDay, type Period } from "../models/dashboardPeriod";
+import { addDays, inPeriod, ordinalDate, periodRangeLabel, resolvePeriod, sameDay, type Period } from "../models/dashboardPeriod";
 import { useGetUsersQuery } from "../api/usersApi";
 import { useGetAllOrdersQuery, type Order } from "../../orders/api/ordersApi";
 import { useGetRiderRequestsQuery } from "../../riders/api/riderRequestsApi";
@@ -21,7 +22,7 @@ import { useGetEmployeesQuery } from "../../employees/api/adminUsersApi";
 type Props = { access: PortalSection[]; onOpenSection: (section: PortalSection, subsectionId?: string) => void };
 
 type IconName = Parameters<typeof Icon>[0]["name"];
-type SummaryCard = { section: PortalSection; label: string; value: string; caption: string; icon: IconName; badge?: number };
+type SummaryCard = { section: PortalSection; label: string; value: string; icon: IconName; badge?: number };
 
 type ActivityItem = { id: string; section: PortalSection; icon: IconName; at: string; title: string; detail: string; status?: string };
 
@@ -207,7 +208,7 @@ const SAMPLE_PREVIOUS = [23000, 19000, 18500, 22500, 30000, 38200, 29000, 24500,
 const SAMPLE_CURRENT = [26000, 14000, 32500, 23000, 26500, 30500, 22000, 30500, 34000, 17600, 33500, 34000];
 
 const SERIES_PREVIOUS = { color: "#3b82c4", tint: "#e3effa", ink: "#1f5f9a" };
-const SERIES_CURRENT = { color: "#e8700d", tint: "#fbe9d4", ink: "#8a4300" };
+const SERIES_CURRENT = { color: "#ee5b00", tint: "#fbe9d4", ink: "#8a4300" };
 
 function downloadReport(period: Period, buckets: OrderBucket[]) {
   const rows = [["Period", periodRangeLabel(period)], [], ["Date", "Orders"], ...buckets.map((b) => [b.full, String(b.count)])];
@@ -235,16 +236,15 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
   const orders = useGetAllOrdersQuery(undefined, { skip: !has("orders") });
   const stations = useGetStationsTotalQuery(undefined, { skip: !has("stations") });
 
-  const caption = (error: boolean, text: string) => (error ? "Unable to load" : text);
   const padded = (loading: boolean, error: boolean, count: number | undefined) => (loading ? "…" : error ? "-" : pad2(count ?? 0));
 
   const candidates: SummaryCard[] = [
     has("orders")
-      ? { section: "orders", label: "Total Orders", value: padded(orders.isLoading, orders.isError, orders.data?.length), caption: caption(orders.isError, "All orders placed"), icon: "receipt" }
-      : { section: "employees", label: "Employees", value: padded(employees.isLoading, employees.isError, employees.data?.total), caption: caption(employees.isError, "Staff accounts"), icon: "employee" },
-    { section: "restaurants", label: "Restaurants", value: padded(restaurants.isLoading, restaurants.isError, restaurants.data), caption: caption(restaurants.isError, "awaiting approval"), icon: "store", badge: restaurants.isError ? undefined : pendingRestaurants },
-    { section: "users", label: "Users", value: padded(users.isLoading, users.isError, users.data?.pagination.total), caption: caption(users.isError, "Registered customers"), icon: "users" },
-    { section: "stations", label: "Stations", value: padded(stations.isLoading, stations.isError, stations.data), caption: caption(stations.isError, "Configured stations"), icon: "station" },
+      ? { section: "orders", label: "Total Orders", value: padded(orders.isLoading, orders.isError, orders.data?.length), icon: "receipt" }
+      : { section: "employees", label: "Employees", value: padded(employees.isLoading, employees.isError, employees.data?.total), icon: "employee" },
+    { section: "restaurants", label: "Restaurants", value: padded(restaurants.isLoading, restaurants.isError, restaurants.data), icon: "store", badge: restaurants.isError ? undefined : pendingRestaurants },
+    { section: "users", label: "Users", value: padded(users.isLoading, users.isError, users.data?.pagination.total), icon: "users" },
+    { section: "stations", label: "Stations", value: padded(stations.isLoading, stations.isError, stations.data), icon: "station" },
   ];
   const stats = candidates.filter((item) => has(item.section));
 
@@ -311,9 +311,9 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
             <button type="button" className="td-stat" key={item.label} onClick={() => onOpenSection(item.section)} aria-label={`Open ${item.label}`}>
               <span className="td-stat-icon"><Icon name={item.icon} size={20} /></span>
               <span className="td-stat-body">
-                <strong>{item.value}</strong>
+                <strong>{item.value === "…" ? <Skeleton width={52} height={24} /> : item.value}</strong>
                 <b>{item.label}</b>
-                <small>{item.badge !== undefined && item.badge > 0 && <i className="td-stat-badge"><u />{item.badge}</i>}{item.badge !== undefined && item.badge === 0 ? "No approvals waiting" : item.caption}</small>
+                {item.badge !== undefined && item.badge > 0 && <small><i className="td-stat-badge" aria-label={`${item.badge} awaiting approval`}><u />{item.badge}</i></small>}
               </span>
             </button>
           ))}
@@ -325,24 +325,24 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
           <header className="td-card-head">
             <h3>Total Revenue</h3>
             <div className="td-legend">
-              {revenue.sample && <span className="td-chip">Sample data</span>}
+              {!orders.isLoading && !orders.isError && revenue.sample && <span className="td-chip">Sample data</span>}
               <span title={`Last year: ${periodRangeLabel(lastYear)}`}><i style={{ background: SERIES_PREVIOUS.color }} />{yearsLabel(lastYear)}</span>
               <span title={periodRangeLabel(period)}><i style={{ background: SERIES_CURRENT.color }} />{yearsLabel(period)}</span>
             </div>
           </header>
           {!has("orders") ? <div className="api-state">Order data is not available for this account.</div>
-            : orders.isLoading ? <div className="api-state">Loading chart…</div>
+            : orders.isLoading ? <div className="td-chart-skeleton" role="status" aria-label="Loading revenue chart"><Skeleton height={180} /></div>
             : orders.isError ? <div className="api-state api-state--error">Unable to load order data.</div>
             : <RevenueChart labels={buckets.map((bucket) => bucket.label)} fullLabels={buckets.map((bucket) => bucket.full)} series={[{ name: yearsLabel(lastYear), ...SERIES_PREVIOUS, values: revenue.previous }, { name: yearsLabel(period), ...SERIES_CURRENT, values: revenue.current }]} />}
         </article>
 
         <article className="td-card td-orders">
           <header className="td-card-head">
-            <div><h3>Chart Order</h3><p>Orders per day, {periodShortRange(period)}{sameDay(period.from, period.to) ? "" : `, ${period.to.getFullYear()}`}</p></div>
+            <h3>Chart Order</h3>
             <button type="button" className="td-outline-btn" onClick={() => downloadReport(period, buckets)} disabled={!has("orders") || orders.isLoading}><Icon name="download" size={14} />Save Report</button>
           </header>
           {!has("orders") ? <div className="api-state">Order data is not available for this account.</div>
-            : orders.isLoading ? <div className="api-state">Loading chart…</div>
+            : orders.isLoading ? <div className="td-chart-skeleton" role="status" aria-label="Loading orders chart"><Skeleton height={180} /></div>
             : orders.isError ? <div className="api-state api-state--error">Unable to load order data.</div>
             : <><OrdersChart buckets={buckets} /><span className="sr-only">{periodOrders} orders in this period</span></>}
         </article>
@@ -351,7 +351,7 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
       <section className="td-lists">
         <article className="td-card td-attention">
           <header className="td-card-head">
-            <div><h3>Needs Attention</h3><p>Complete these to keep things running</p></div>
+            <h3>Needs Attention</h3>
             {tasks.length > 0 && <span className="td-count">{doneCount} of {tasks.length} done</span>}
           </header>
           <div className="td-progress" role="progressbar" aria-valuemin={0} aria-valuemax={tasks.length} aria-valuenow={doneCount}><i style={{ width: `${tasks.length ? (doneCount / tasks.length) * 100 : 0}%` }} /></div>
@@ -370,11 +370,13 @@ export function DashboardView({ access, onOpenSection, adminName }: Props & { ad
 
         <article className="td-card td-activity">
           <header className="td-card-head">
-            <div><h3>Recent Activity</h3><p>Latest changes across your platform</p></div>
+            <h3>Recent Activity</h3>
             {has("orders") && <button type="button" className="td-outline-btn" onClick={() => onOpenSection("orders", "orders-all")}>View all</button>}
           </header>
-          {activity.length === 0 ? (
-            <div className="api-state">{orders.isLoading ? "Loading activity…" : "No recent activity to show yet."}</div>
+          {orders.isLoading && activity.length === 0 ? (
+            <div className="td-feed-skeleton" role="status" aria-label="Loading recent activity">{Array.from({ length: 3 }, (_, index) => <div key={index}><Skeleton width={36} height={36} style={{ borderRadius: "50%", flexShrink: 0 }} /><span><Skeleton width="55%" /><Skeleton width="75%" height={10} /></span></div>)}</div>
+          ) : activity.length === 0 ? (
+            <div className="api-state">No recent activity to show yet.</div>
           ) : (
             <ul className="td-feed" tabIndex={0} aria-label="Recent activity, scrollable">
               {activity.map((item) => (

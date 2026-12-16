@@ -6,6 +6,7 @@ import { RequiredFieldMark } from "../../admin/components/RequiredFieldMark";
 import { InitialsAvatar } from "../../admin/components/InitialsAvatar";
 import { SidePanel } from "../../admin/components/SidePanel";
 import { StatusSwitch } from "../../admin/components/StatusSwitch";
+import { ConfirmDialog } from "../../admin/components/ConfirmDialog";
 import { TransientSuccessMessage } from "../../admin/components/TransientSuccessMessage";
 import { can, type PermissionMap } from "../../admin/models/access";
 import { disabledReason, noAccess } from "../../admin/models/disabledReason";
@@ -36,6 +37,7 @@ export function EmployeeDetailsView({
   const canRemoveRole = can(permissions, "employee_roles", "delete");
 
   const [status, setStatus] = useState<EmployeeStatus | null>(null);
+  const [confirmStatus, setConfirmStatus] = useState(false);
   const [addedRoleIds, setAddedRoleIds] = useState<string[]>([]);
   const [removedAssignmentIds, setRemovedAssignmentIds] = useState<string[]>([]);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
@@ -134,7 +136,7 @@ export function EmployeeDetailsView({
         footer={(
           <>
             <button type="button" className="td-btn" onClick={onBack} disabled={busy}>Cancel</button>
-            <button type="button" className="td-btn td-btn--primary" onClick={save} disabled={Boolean(saveBlocked)} data-tooltip={saveBlocked}>
+            <button type="button" className="td-btn td-btn--primary" onClick={() => setConfirmStatus(true)} disabled={Boolean(saveBlocked)} data-tooltip={saveBlocked}>
               <Icon name="check" size={14} stroke={2.4} />{busy ? "Saving…" : "Save changes"}
             </button>
           </>
@@ -197,6 +199,7 @@ export function EmployeeDetailsView({
         {activeRoles.length === 0 && addedRoles.length === 0 && <p className="td-hint">No active roles yet.</p>}
       </SidePanel>
 
+      <ConfirmDialog open={confirmStatus} tone={statusChanged && currentStatus === "Inactive" ? "danger" : "default"} title={statusChanged ? `${currentStatus === "Active" ? "Activate" : "Deactivate"} employee?` : "Update employee roles?"} message={statusChanged ? <>Change <strong>{employee.name}</strong> to {currentStatus.toLowerCase()}? Any pending role changes will also be saved.</> : <>Save the role changes for <strong>{employee.name}</strong>?</>} confirmLabel="Save changes" busy={busy} busyLabel="Saving…" onCancel={() => setConfirmStatus(false)} onConfirm={() => { void save().then(() => setConfirmStatus(false)); }} />
       <SidePanel
         open={showEditDetails}
         onClose={() => setShowEditDetails(false)}
